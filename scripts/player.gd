@@ -130,6 +130,8 @@ const FALLBACK_PLAYER_SCALE := 3.05
 const WALK_CLASS_ASSET_ROOT := "res://assets/sprites/player_frames_caminhada_classes"
 
 @onready var sprite: Sprite2D = $Sprite2D
+# Animacao procedural (respiracao, passo, esticar/achatar, recuo): no ProceduralAnimator da cena
+@onready var animador: ProceduralAnimator = get_node_or_null("ProceduralAnimator") as ProceduralAnimator
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var name_label: Label = $NameLabel
 var shadow_sprite: Sprite2D
@@ -195,6 +197,10 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		if sprite != null:
 			sprite.modulate.a = 0.55 if dodge_timer > 0.0 else 1.0
+		if animador != null:
+			animador.atualizar_movimento(velocity)
+			if dodge_timer <= 0.0:
+				animador.cair()
 		z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 		_update_health_bar()
 		return
@@ -207,6 +213,7 @@ func _physics_process(delta: float) -> void:
 		if sprite != null:
 			sprite.self_modulate = Color(0.7, 0.85, 1.0) if slow_timer > 0.0 else Color.WHITE
 	move_and_slide()
+	_animar_corpo()
 	# profundidade pela linha dos pes (~20 px abaixo do centro), como os props (base) e os pets;
 	# assim heroi e montaria nao ficam desenhados atras da fonte com os pes na frente dela
 	z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
@@ -313,6 +320,8 @@ func start_dodge() -> bool:
 	invuln_timer = float(dodge_cfg.get("invencivel_s", 0.3))
 	dodge_cooldown = float(dodge_cfg.get("recarga_s", 2.5)) * (1.0 - clampf(talent_dodge_cdr, 0.0, 0.5))
 	stats_changed.emit()
+	if animador != null:
+		animador.pular()
 	return true
 
 func apply_slow(pct: float, seconds: float) -> void:
@@ -358,6 +367,8 @@ func basic_attack() -> void:
 	_gain_speed_attack_xp()
 	attack_requested.emit(1.0, alcance, "basic_attack")
 	_play_action("attack")
+	if animador != null:
+		animador.atacar(_vetor_olhar())
 	_start_attack_cooldown()
 
 func use_skill(index: int) -> void:
@@ -375,6 +386,8 @@ func use_skill(index: int) -> void:
 	_gain_speed_attack_xp()
 	self_effect_requested.emit(str(skill.get("id", "")))
 	_play_action("attack")
+	if animador != null:
+		animador.atacar(_vetor_olhar())
 	_start_attack_cooldown()
 
 func _start_attack_cooldown() -> void:
@@ -395,7 +408,7 @@ func get_attack_speed() -> float:
 func get_attack_value() -> float:
 	return ataque * (1.0 + war_cry_bonus + hero_attack_bonus)
 
-func receive_damage(amount: int, poison_chance: float = 0.0) -> void:
+func receive_damage(amount: int, poison_chance: float = 0.0, de_onde: Vector2 = Vector2.INF) -> void:
 	if is_dying or invuln_timer > 0.0:
 		return
 	var final_damage := amount
@@ -415,6 +428,9 @@ func receive_damage(amount: int, poison_chance: float = 0.0) -> void:
 		_gain_defense_xp()
 		if not is_dying and action_anim != "attack":
 			_play_action("hurt")
+		if not is_dying and animador != null:
+			# recuo para longe de quem bateu (sem posicao: para tras de onde esta olhando)
+			animador.levar_dano(global_position - de_onde if de_onde != Vector2.INF else -_vetor_olhar())
 	if poison_chance > 0 and randf() <= poison_chance:
 		poison_timer = 5.0
 
@@ -1120,3 +1136,24 @@ func _ensure_shadow() -> void:
 	shadow_sprite.modulate = Color(1, 1, 1, 0.58)
 	shadow_sprite.z_index = -1
 	add_child(shadow_sprite)
+	if animador != null:
+		animador.definir_alvo(sprite, shadow_sprite)
+
+
+# Informa o ProceduralAnimator: velocidade do corpo e quando ele deve ficar parado
+# (profissao, montado e morrendo usam so os quadros desenhados).
+func _animar_corpo() -> void:
+	if animador == null:
+		return
+	animador.suspender(not trabalho.is_empty() or mount_lift > 0.0 or is_dying)
+	animador.atualizar_movimento(velocity)
+
+func _vetor_olhar() -> Vector2:
+	match current_sprite_direction:
+		"back":
+			return Vector2.UP
+		"left":
+			return Vector2.LEFT
+		"right":
+			return Vector2.RIGHT
+	return Vector2.DOWN

@@ -287,7 +287,7 @@ func _physics_process(delta: float) -> void:
 		var damage := CombatSystem.physical_damage(ataque, target.defesa)
 		_prepare_special_visual()
 		target.last_hit = {"golpe": "chefe_corpo_a_corpo" if boss else "inimigo_comum", "de": enemy_name}
-		target.receive_damage(damage, poison_chance)
+		target.receive_damage(damage, poison_chance, global_position)
 		visual_attack_timer = max(0.18, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
 	_update_visual_animation(delta)
 	z_index = clampi(int(global_position.y), -1024, 1024)
@@ -385,7 +385,7 @@ func _update_charge(delta: float) -> bool:
 				var damage := CombatSystem.physical_damage(int(round(ataque * charge_damage_mult)), target.defesa)
 				_prepare_special_visual()
 				target.last_hit = {"golpe": charge_name, "de": enemy_name}
-				target.receive_damage(damage, poison_chance)
+				target.receive_damage(damage, poison_chance, global_position)
 				if target.has_method("apply_stun"):
 					target.apply_stun(charge_stun)
 				CombatJuice.shake(get_viewport().get_camera_2d(), 9.0, 0.3)
