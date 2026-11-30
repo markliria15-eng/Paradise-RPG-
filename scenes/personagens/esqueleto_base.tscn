@@ -1,0 +1,178 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/esqueleto_personagem.gd" id="1_mvlf2"]
+[ext_resource type="Resource" path="res://assets/personagens/guerreiro/pecas_guerreiro.tres" id="2_qvrot"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/tronco.png" id="3_8h6ql"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/cabeca.png" id="4_omrwf"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/braco_tras.png" id="5_8o7lb"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/antebraco_tras.png" id="6_xuvby"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/arma.png" id="7_gvmtn"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/braco_frente.png" id="8_nisdp"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/escudo.png" id="9_iydck"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/coxa_tras.png" id="10_8gom2"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/canela_tras.png" id="11_q8knj"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/coxa_frente.png" id="12_tx3fn"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/canela_frente.png" id="13_1mylb"]
+[ext_resource type="AnimationLibrary" path="res://assets/personagens/esqueleto_animacoes.tres" id="14_uay8g"]
+
+[node name="EsqueletoBase" type="Node2D" unique_id=2113413383]
+script = ExtResource("1_mvlf2")
+pecas = ExtResource("2_qvrot")
+
+[node name="Corpo" type="Node2D" parent="." unique_id=901791654]
+scale = Vector2(0.25, 0.25)
+
+[node name="Esqueleto" type="Skeleton2D" parent="Corpo" unique_id=308256091]
+
+[node name="quadril" type="Bone2D" parent="Corpo/Esqueleto" unique_id=1377971863]
+position = Vector2(0, -226)
+rest = Transform2D(1, 0, 0, 1, 0, -226)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="tronco" type="Bone2D" parent="Corpo/Esqueleto/quadril" unique_id=1519184594]
+position = Vector2(0, -5)
+rest = Transform2D(1, 0, 0, 1, 0, -5)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_tronco" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco" unique_id=760010978]
+z_index = 10
+texture = ExtResource("3_8h6ql")
+centered = false
+offset = Vector2(-118, -207)
+
+[node name="cabeca" type="Bone2D" parent="Corpo/Esqueleto/quadril/tronco" unique_id=1983174053]
+position = Vector2(21, -186)
+rest = Transform2D(1, 0, 0, 1, 21, -186)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_cabeca" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco/cabeca" unique_id=1605337459]
+z_index = 14
+texture = ExtResource("4_omrwf")
+centered = false
+offset = Vector2(-71.5, -115)
+
+[node name="braco_tras" type="Bone2D" parent="Corpo/Esqueleto/quadril/tronco" unique_id=73715169]
+position = Vector2(-67.5, -164)
+rest = Transform2D(1, 0, 0, 1, -67.5, -164)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_braco_tras" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco/braco_tras" unique_id=384834850]
+z_index = 12
+texture = ExtResource("5_8o7lb")
+centered = false
+offset = Vector2(-61, -47)
+
+[node name="antebraco_tras" type="Bone2D" parent="Corpo/Esqueleto/quadril/tronco/braco_tras" unique_id=2118486050]
+position = Vector2(-45, 109)
+rest = Transform2D(1, 0, 0, 1, -45, 109)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_antebraco_tras" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco/braco_tras/antebraco_tras" unique_id=1349470430]
+z_index = 13
+texture = ExtResource("6_xuvby")
+centered = false
+offset = Vector2(-29.5, -10)
+
+[node name="arma" type="Bone2D" parent="Corpo/Esqueleto/quadril/tronco/braco_tras/antebraco_tras" unique_id=198548244]
+position = Vector2(-8.5, 64)
+rest = Transform2D(1, 0, 0, 1, -8.5, 64)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_arma" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco/braco_tras/antebraco_tras/arma" unique_id=408095441]
+z_index = 11
+texture = ExtResource("7_gvmtn")
+centered = false
+offset = Vector2(-115, -28.5)
+
+[node name="braco_frente" type="Bone2D" parent="Corpo/Esqueleto/quadril/tronco" unique_id=851008278]
+position = Vector2(64, -159)
+rest = Transform2D(1, 0, 0, 1, 64, -159)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_braco_frente" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco/braco_frente" unique_id=1992076389]
+z_index = 12
+texture = ExtResource("8_nisdp")
+centered = false
+offset = Vector2(-26, -47)
+
+[node name="escudo" type="Bone2D" parent="Corpo/Esqueleto/quadril/tronco/braco_frente" unique_id=94238109]
+position = Vector2(16, 89)
+rest = Transform2D(1, 0, 0, 1, 16, 89)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_escudo" type="Sprite2D" parent="Corpo/Esqueleto/quadril/tronco/braco_frente/escudo" unique_id=875333301]
+z_index = 15
+texture = ExtResource("9_iydck")
+centered = false
+offset = Vector2(-26, -70)
+
+[node name="coxa_tras" type="Bone2D" parent="Corpo/Esqueleto/quadril" unique_id=1787725577]
+position = Vector2(-59, 2.5)
+rest = Transform2D(1, 0, 0, 1, -59, 2.5)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_coxa_tras" type="Sprite2D" parent="Corpo/Esqueleto/quadril/coxa_tras" unique_id=34306298]
+z_index = 7
+texture = ExtResource("10_8gom2")
+centered = false
+offset = Vector2(-42, -12.5)
+
+[node name="canela_tras" type="Bone2D" parent="Corpo/Esqueleto/quadril/coxa_tras" unique_id=10573449]
+position = Vector2(-6, 108.5)
+rest = Transform2D(1, 0, 0, 1, -6, 108.5)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_canela_tras" type="Sprite2D" parent="Corpo/Esqueleto/quadril/coxa_tras/canela_tras" unique_id=1414404580]
+z_index = 8
+texture = ExtResource("11_q8knj")
+centered = false
+offset = Vector2(-50.5, -8)
+
+[node name="coxa_frente" type="Bone2D" parent="Corpo/Esqueleto/quadril" unique_id=45697018]
+position = Vector2(64, 2.5)
+rest = Transform2D(1, 0, 0, 1, 64, 2.5)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_coxa_frente" type="Sprite2D" parent="Corpo/Esqueleto/quadril/coxa_frente" unique_id=1431505541]
+z_index = 7
+texture = ExtResource("12_tx3fn")
+centered = false
+offset = Vector2(-35, -12.5)
+
+[node name="canela_frente" type="Bone2D" parent="Corpo/Esqueleto/quadril/coxa_frente" unique_id=541701049]
+position = Vector2(6, 118.5)
+rest = Transform2D(1, 0, 0, 1, 6, 118.5)
+auto_calculate_length_and_angle = false
+length = 24.0
+bone_angle = 0.0
+
+[node name="Peca_canela_frente" type="Sprite2D" parent="Corpo/Esqueleto/quadril/coxa_frente/canela_frente" unique_id=231758805]
+z_index = 8
+texture = ExtResource("13_1mylb")
+centered = false
+offset = Vector2(-35, -8)
+
+[node name="Animacoes" type="AnimationPlayer" parent="." unique_id=1512757598]
+libraries/ = ExtResource("14_uay8g")

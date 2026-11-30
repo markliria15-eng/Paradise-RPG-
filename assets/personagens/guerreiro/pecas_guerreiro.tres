@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="PecasPersonagem" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/antebraco_tras.png" id="1_anybr"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/arma.png" id="2_feosc"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/braco_frente.png" id="3_nkmrb"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/braco_tras.png" id="4_l4dnw"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/cabeca.png" id="5_4nm86"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/canela_frente.png" id="6_mhmad"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/canela_tras.png" id="7_xw2cq"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/coxa_frente.png" id="8_o3r5y"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/coxa_tras.png" id="9_5a5t6"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/escudo.png" id="10_l2aj5"]
+[ext_resource type="Script" path="res://scripts/pecas_personagem.gd" id="11_hur3b"]
+[ext_resource type="Texture2D" path="res://assets/personagens/guerreiro/pecas/tronco.png" id="12_6va3r"]
+
+[resource]
+script = ExtResource("11_hur3b")
+nome = "Guerreiro"
+cabeca = ExtResource("5_4nm86")
+cabeca_pivo = Vector2(71.5, 115)
+tronco = ExtResource("12_6va3r")
+tronco_pivo = Vector2(118, 207)
+braco_tras = ExtResource("4_l4dnw")
+braco_tras_pivo = Vector2(61, 47)
+antebraco_tras = ExtResource("1_anybr")
+antebraco_tras_pivo = Vector2(29.5, 10)
+arma = ExtResource("2_feosc")
+arma_pivo = Vector2(115, 28.5)
+braco_frente = ExtResource("3_nkmrb")
+braco_frente_pivo = Vector2(26, 47)
+escudo = ExtResource("10_l2aj5")
+escudo_pivo = Vector2(26, 70)
+coxa_tras = ExtResource("9_5a5t6")
+coxa_tras_pivo = Vector2(42, 12.5)
+canela_tras = ExtResource("7_xw2cq")
+canela_tras_pivo = Vector2(50.5, 8)
+coxa_frente = ExtResource("8_o3r5y")
+coxa_frente_pivo = Vector2(35, 12.5)
+canela_frente = ExtResource("6_mhmad")
+canela_frente_pivo = Vector2(35, 8)
