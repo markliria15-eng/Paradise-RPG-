@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MagiaPreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/magia_preset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+nome = "Gelo"
+cor = Color(0.35, 0.72, 1.0, 1)
+cor_borda = Color(0.92, 1.0, 1.0, 1)
+velocidade = 0.35
+rotacao = 0.12
+torcao = 0.2
+distorcao = 0.06
+escala_ruido = Vector2(4, 1.5)
+limiar = 0.48
+largura_borda = 0.1
+brilho = 1.35
+tipo_ruido = 1
+frequencia_ruido = 5.0
+duracao = 0.75

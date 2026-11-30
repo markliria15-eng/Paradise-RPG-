@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MagiaPreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/magia_preset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+nome = "Vento"
+cor = Color(0.78, 0.96, 0.92, 0.85)
+cor_borda = Color(1.0, 1.0, 1.0, 1)
+velocidade = 0.6
+rotacao = 1.6
+torcao = 2.8
+distorcao = 0.15
+escala_ruido = Vector2(3, 0.8)
+limiar = 0.5
+largura_borda = 0.08
+brilho = 1.2
+tipo_ruido = 0
+frequencia_ruido = 3.0
+duracao = 0.55

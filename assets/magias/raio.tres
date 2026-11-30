@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="MagiaPreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/magia_preset.gd" id="1_preset"]
+
+[resource]
+script = ExtResource("1_preset")
+nome = "Raio"
+cor = Color(0.62, 0.52, 1.0, 1)
+cor_borda = Color(1.0, 1.0, 1.0, 1)
+velocidade = 3.0
+rotacao = 0.05
+torcao = 0.1
+distorcao = 0.55
+escala_ruido = Vector2(5, 2.0)
+limiar = 0.47
+largura_borda = 0.12
+brilho = 2.0
+tipo_ruido = 1
+frequencia_ruido = 6.0
+duracao = 0.45

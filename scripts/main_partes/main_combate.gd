@@ -301,7 +301,22 @@ func _impact_texture_for(skill_id: String) -> String:
 		return "res://assets/sprites/effect_impact_arrow.png"
 	return "res://assets/sprites/effect_impact_slash.png"
 
+# Habilidade em area -> efeito de magia por shader (um efeito so, variacoes em assets/magias/*.tres)
+const MAGIA_POR_HABILIDADE := {
+	"fire_hurricane": ["fogo", "tornado"],
+	"arcane_blast": ["raio", "explosao"],
+	"blade_spin": ["vento", "explosao"],
+	"death_area": ["veneno", "explosao"],
+}
+
 func _spawn_area_effect(center: Vector2, radius: float, skill_id: String) -> void:
+	if MAGIA_POR_HABILIDADE.has(skill_id):
+		var m: Array = MAGIA_POR_HABILIDADE[skill_id]
+		var preset := MagiaEfeito.preset(str(m[0]))
+		if str(m[1]) == "tornado":
+			MagiaEfeito.tornado(world, center, preset, radius * 0.7, 1.1)
+		else:
+			MagiaEfeito.explosao(world, center, preset, radius)
 	var line := Line2D.new()
 	line.width = 5.0
 	line.closed = true
