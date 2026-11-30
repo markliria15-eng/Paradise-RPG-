@@ -115,7 +115,25 @@ func _rest(n: String) -> Vector2:
 	return global_osso[n] - (origem if pai == "" else global_osso[pai])
 
 ## chaves: {osso: [[t, graus], ...]} e posicoes {osso: [[t, Vector2 deslocamento], ...]}
-func _anim(nome: String, dur: float, loop: bool, rot: Dictionary, pos: Dictionary = {}, metodos: Array = []) -> Animation:
+## esc: {osso: [[t, escala_y da peca], ...]} encurta a peca (perna vindo para a frente, vista 3/4).
+## Trilhas que a animacao nao cita entram paradas na pose de descanso: assim nada fica
+## "preso" ao trocar de animacao.
+const COM_POSICAO := ["quadril", "tronco", "canela_tras", "canela_frente"]
+const COM_ESCALA := ["coxa_tras", "canela_tras", "coxa_frente", "canela_frente"]
+
+func _anim(nome: String, dur: float, loop: bool, rot: Dictionary, pos: Dictionary = {}, metodos: Array = [], esc: Dictionary = {}) -> Animation:
+	rot = rot.duplicate()
+	pos = pos.duplicate()
+	esc = esc.duplicate()
+	for n in OSSOS:
+		if not rot.has(n):
+			rot[n] = [[0.0, 0.0]]
+	for n in COM_POSICAO:
+		if not pos.has(n):
+			pos[n] = [[0.0, Vector2.ZERO]]
+	for n in COM_ESCALA:
+		if not esc.has(n):
+			esc[n] = [[0.0, 1.0]]
 	var a := Animation.new()
 	a.length = dur
 	a.loop_mode = Animation.LOOP_LINEAR if loop else Animation.LOOP_NONE
@@ -132,6 +150,12 @@ func _anim(nome: String, dur: float, loop: bool, rot: Dictionary, pos: Dictionar
 		a.track_set_interpolation_type(t, Animation.INTERPOLATION_CUBIC if loop else Animation.INTERPOLATION_LINEAR)
 		for k in pos[n]:
 			a.track_insert_key(t, k[0], _rest(n) + k[1])
+	for n in esc:
+		var t := a.add_track(Animation.TYPE_VALUE)
+		a.track_set_path(t, _cam(n) + "/Peca_" + n + ":scale")
+		a.track_set_interpolation_type(t, Animation.INTERPOLATION_CUBIC if loop else Animation.INTERPOLATION_LINEAR)
+		for k in esc[n]:
+			a.track_insert_key(t, k[0], Vector2(1.0, k[1]))
 	if not metodos.is_empty():
 		var t := a.add_track(Animation.TYPE_METHOD)
 		a.track_set_path(t, ".")
@@ -163,35 +187,43 @@ func _animacoes() -> AnimationLibrary:
 	}, {"quadril": [[0.0, Vector2.ZERO], [0.8, Vector2(0, 3)], [1.6, Vector2.ZERO]],
 		"tronco": [[0.0, Vector2.ZERO], [1.6, Vector2.ZERO]]}))
 
+	# A arte e 3/4 (corpo de frente, rosto virado): o joelho NAO pode dobrar de lado como
+	# numa vista de perfil. A perna gira pouco (ate ~10 graus); o passo aparece pela perna
+	# encurtando (escala da peca) e pelo pe subindo, como nos RPGs vistos de cima.
 	lib.add_animation("andar", _anim("andar", 0.8, true, {
-		"coxa_frente": [[0.0, -22.0], [0.2, 0.0], [0.4, 18.0], [0.6, 0.0], [0.8, -22.0]],
-		"canela_frente": [[0.0, 4.0], [0.2, 6.0], [0.4, 14.0], [0.55, 42.0], [0.7, 16.0], [0.8, 4.0]],
-		"coxa_tras": [[0.0, 18.0], [0.2, 0.0], [0.4, -22.0], [0.6, 0.0], [0.8, 18.0]],
-		"canela_tras": [[0.0, 14.0], [0.15, 42.0], [0.3, 16.0], [0.4, 4.0], [0.6, 6.0], [0.8, 14.0]],
-		"tronco": [[0.0, -2.0], [0.2, -3.0], [0.4, -2.0], [0.6, -3.0], [0.8, -2.0]],
-		"cabeca": [[0.0, 1.0], [0.2, -0.5], [0.4, 1.0], [0.6, -0.5], [0.8, 1.0]],
-		"braco_tras": [[0.0, -12.0], [0.4, 12.0], [0.8, -12.0]],
-		"antebraco_tras": [[0.0, -10.0], [0.4, -2.0], [0.8, -10.0]],
-		"arma": [[0.0, -4.0], [0.4, 4.0], [0.8, -4.0]],
-		"braco_frente": [[0.0, 7.0], [0.4, -7.0], [0.8, 7.0]],
-		"quadril": [[0.0, 0.0], [0.8, 0.0]], "escudo": [[0.0, 0.0], [0.8, 0.0]],
-	}, {"quadril": [[0.0, Vector2(0, 4)], [0.2, Vector2(0, -5)], [0.4, Vector2(0, 4)], [0.6, Vector2(0, -5)], [0.8, Vector2(0, 4)]],
-		"tronco": [[0.0, Vector2.ZERO], [0.8, Vector2.ZERO]]}))
+		"coxa_frente": [[0.0, -8.0], [0.2, -1.0], [0.4, 6.0], [0.55, 1.0], [0.7, -5.0], [0.8, -8.0]],
+		"canela_frente": [[0.0, 0.0], [0.2, 1.0], [0.4, 3.0], [0.55, 7.0], [0.7, 2.0], [0.8, 0.0]],
+		"coxa_tras": [[0.0, 6.0], [0.15, 1.0], [0.3, -5.0], [0.4, -8.0], [0.6, -1.0], [0.8, 6.0]],
+		"canela_tras": [[0.0, 3.0], [0.15, 7.0], [0.3, 2.0], [0.4, 0.0], [0.6, 1.0], [0.8, 3.0]],
+		"tronco": [[0.0, -1.0], [0.2, -1.8], [0.4, -1.0], [0.6, -1.8], [0.8, -1.0]],
+		"cabeca": [[0.0, 0.8], [0.2, -0.4], [0.4, 0.8], [0.6, -0.4], [0.8, 0.8]],
+		"braco_tras": [[0.0, -9.0], [0.4, 9.0], [0.8, -9.0]],
+		"antebraco_tras": [[0.0, -7.0], [0.4, -2.0], [0.8, -7.0]],
+		"arma": [[0.0, -3.0], [0.4, 3.0], [0.8, -3.0]],
+		"braco_frente": [[0.0, 5.0], [0.4, -5.0], [0.8, 5.0]],
+	}, {"quadril": [[0.0, Vector2(0, 3)], [0.2, Vector2(0, -4)], [0.4, Vector2(0, 3)], [0.6, Vector2(0, -4)], [0.8, Vector2(0, 3)]],
+		"canela_frente": [[0.0, Vector2.ZERO], [0.4, Vector2.ZERO], [0.55, Vector2(0, -14)], [0.7, Vector2(0, -4)], [0.8, Vector2.ZERO]],
+		"canela_tras": [[0.0, Vector2.ZERO], [0.15, Vector2(0, -14)], [0.3, Vector2(0, -4)], [0.4, Vector2.ZERO], [0.8, Vector2.ZERO]]},
+		[], {"coxa_frente": [[0.0, 1.0], [0.4, 1.0], [0.55, 0.88], [0.7, 0.96], [0.8, 1.0]],
+		"coxa_tras": [[0.0, 1.0], [0.15, 0.88], [0.3, 0.96], [0.4, 1.0], [0.8, 1.0]]}))
 
 	lib.add_animation("correr", _anim("correr", 0.5, true, {
-		"coxa_frente": [[0.0, -42.0], [0.125, -5.0], [0.25, 30.0], [0.375, -5.0], [0.5, -42.0]],
-		"canela_frente": [[0.0, 20.0], [0.1, 10.0], [0.25, 30.0], [0.35, 85.0], [0.45, 45.0], [0.5, 20.0]],
-		"coxa_tras": [[0.0, 30.0], [0.125, -5.0], [0.25, -42.0], [0.375, -5.0], [0.5, 30.0]],
-		"canela_tras": [[0.0, 30.0], [0.1, 85.0], [0.2, 45.0], [0.25, 20.0], [0.35, 10.0], [0.5, 30.0]],
-		"tronco": [[0.0, 9.0], [0.125, 7.0], [0.25, 9.0], [0.375, 7.0], [0.5, 9.0]],
-		"cabeca": [[0.0, -5.0], [0.25, -5.0], [0.5, -5.0]],
-		"braco_tras": [[0.0, -30.0], [0.25, 28.0], [0.5, -30.0]],
-		"antebraco_tras": [[0.0, -35.0], [0.25, -20.0], [0.5, -35.0]],
-		"arma": [[0.0, -10.0], [0.25, 10.0], [0.5, -10.0]],
-		"braco_frente": [[0.0, 18.0], [0.25, -14.0], [0.5, 18.0]],
-		"quadril": [[0.0, 0.0], [0.5, 0.0]], "escudo": [[0.0, -6.0], [0.5, -6.0]],
-	}, {"quadril": [[0.0, Vector2(0, 8)], [0.125, Vector2(0, -10)], [0.25, Vector2(0, 8)], [0.375, Vector2(0, -10)], [0.5, Vector2(0, 8)]],
-		"tronco": [[0.0, Vector2.ZERO], [0.5, Vector2.ZERO]]}))
+		"coxa_frente": [[0.0, -13.0], [0.125, -2.0], [0.25, 10.0], [0.35, 2.0], [0.45, -8.0], [0.5, -13.0]],
+		"canela_frente": [[0.0, 2.0], [0.125, 3.0], [0.25, 6.0], [0.35, 12.0], [0.45, 5.0], [0.5, 2.0]],
+		"coxa_tras": [[0.0, 10.0], [0.1, 2.0], [0.2, -8.0], [0.25, -13.0], [0.375, -2.0], [0.5, 10.0]],
+		"canela_tras": [[0.0, 6.0], [0.1, 12.0], [0.2, 5.0], [0.25, 2.0], [0.375, 3.0], [0.5, 6.0]],
+		"tronco": [[0.0, 5.0], [0.125, 3.5], [0.25, 5.0], [0.375, 3.5], [0.5, 5.0]],
+		"cabeca": [[0.0, -3.0], [0.25, -3.0], [0.5, -3.0]],
+		"braco_tras": [[0.0, -24.0], [0.25, 22.0], [0.5, -24.0]],
+		"antebraco_tras": [[0.0, -28.0], [0.25, -16.0], [0.5, -28.0]],
+		"arma": [[0.0, -8.0], [0.25, 8.0], [0.5, -8.0]],
+		"braco_frente": [[0.0, 12.0], [0.25, -10.0], [0.5, 12.0]],
+		"escudo": [[0.0, -4.0], [0.5, -4.0]],
+	}, {"quadril": [[0.0, Vector2(0, 6)], [0.125, Vector2(0, -9)], [0.25, Vector2(0, 6)], [0.375, Vector2(0, -9)], [0.5, Vector2(0, 6)]],
+		"canela_frente": [[0.0, Vector2.ZERO], [0.25, Vector2.ZERO], [0.35, Vector2(0, -26)], [0.45, Vector2(0, -8)], [0.5, Vector2.ZERO]],
+		"canela_tras": [[0.0, Vector2.ZERO], [0.1, Vector2(0, -26)], [0.2, Vector2(0, -8)], [0.25, Vector2.ZERO], [0.5, Vector2.ZERO]]},
+		[], {"coxa_frente": [[0.0, 1.0], [0.25, 1.0], [0.35, 0.78], [0.45, 0.92], [0.5, 1.0]],
+		"coxa_tras": [[0.0, 1.0], [0.1, 0.78], [0.2, 0.92], [0.25, 1.0], [0.5, 1.0]]}))
 
 	# atacar: mesmos tempos da Fase 3 (antecipacao 0-0.11, golpe 0.11-0.16, recuperacao ate 0.34)
 	lib.add_animation("atacar", _anim("atacar", 0.34, false, {
@@ -201,10 +233,10 @@ func _animacoes() -> AnimationLibrary:
 		"tronco": [[0.0, 0.0], [0.11, -9.0], [0.16, 11.0], [0.22, 9.0], [0.34, 0.0]],
 		"cabeca": [[0.0, 0.0], [0.11, -4.0], [0.16, 5.0], [0.34, 0.0]],
 		"braco_frente": [[0.0, 0.0], [0.11, -12.0], [0.16, 16.0], [0.34, 0.0]],
-		"coxa_frente": [[0.0, 0.0], [0.11, 4.0], [0.16, -16.0], [0.22, -14.0], [0.34, 0.0]],
-		"canela_frente": [[0.0, 0.0], [0.16, 12.0], [0.34, 0.0]],
-		"coxa_tras": [[0.0, 0.0], [0.11, -4.0], [0.16, 14.0], [0.22, 12.0], [0.34, 0.0]],
-		"canela_tras": [[0.0, 0.0], [0.16, 8.0], [0.34, 0.0]],
+		"coxa_frente": [[0.0, 0.0], [0.11, 2.0], [0.16, -7.0], [0.22, -6.0], [0.34, 0.0]],
+		"canela_frente": [[0.0, 0.0], [0.16, 3.0], [0.34, 0.0]],
+		"coxa_tras": [[0.0, 0.0], [0.11, -2.0], [0.16, 7.0], [0.22, 6.0], [0.34, 0.0]],
+		"canela_tras": [[0.0, 0.0], [0.16, 3.0], [0.34, 0.0]],
 		"quadril": [[0.0, 0.0], [0.34, 0.0]], "escudo": [[0.0, 0.0], [0.34, 0.0]],
 	}, {"quadril": [[0.0, Vector2.ZERO], [0.11, Vector2(-6, 3)], [0.16, Vector2(14, 6)], [0.22, Vector2(12, 5)], [0.34, Vector2.ZERO]],
 		"tronco": [[0.0, Vector2.ZERO], [0.34, Vector2.ZERO]]},
@@ -226,17 +258,20 @@ func _animacoes() -> AnimationLibrary:
 	lib.add_animation("morrer", _anim("morrer", 1.1, false, {
 		"tronco": [[0.0, 0.0], [0.12, -13.0], [0.5, 16.0], [0.85, -6.0], [1.1, -4.0]],
 		"cabeca": [[0.0, 0.0], [0.12, -10.0], [0.5, 12.0], [0.85, -18.0], [1.0, -8.0], [1.1, -10.0]],
-		"coxa_frente": [[0.0, 0.0], [0.5, -50.0], [0.85, -10.0], [1.1, -6.0]],
-		"canela_frente": [[0.0, 0.0], [0.5, 85.0], [0.85, 20.0], [1.1, 12.0]],
-		"coxa_tras": [[0.0, 0.0], [0.5, -28.0], [0.85, 4.0], [1.1, 6.0]],
-		"canela_tras": [[0.0, 0.0], [0.5, 75.0], [0.85, 25.0], [1.1, 18.0]],
+		"coxa_frente": [[0.0, 0.0], [0.5, -6.0], [0.85, -4.0], [1.1, -3.0]],
+		"canela_frente": [[0.0, 0.0], [0.5, 6.0], [0.85, 4.0], [1.1, 3.0]],
+		"coxa_tras": [[0.0, 0.0], [0.5, 5.0], [0.85, 3.0], [1.1, 4.0]],
+		"canela_tras": [[0.0, 0.0], [0.5, 5.0], [0.85, 3.0], [1.1, 4.0]],
 		"braco_tras": [[0.0, 0.0], [0.12, -16.0], [0.5, 10.0], [0.85, 55.0], [1.1, 48.0]],
 		"antebraco_tras": [[0.0, 0.0], [0.5, -10.0], [0.85, 25.0], [1.1, 20.0]],
 		"arma": [[0.0, 0.0], [0.5, 10.0], [0.85, 70.0], [1.1, 64.0]],
 		"braco_frente": [[0.0, 0.0], [0.5, -20.0], [0.85, 70.0], [1.1, 64.0]],
 		"quadril": [[0.0, 0.0], [0.5, 0.0], [0.85, -86.0], [0.95, -82.0], [1.1, -84.0]],
 		"escudo": [[0.0, 0.0], [0.85, 25.0], [1.1, 22.0]],
-	}, {"quadril": [[0.0, Vector2.ZERO], [0.12, Vector2(-10, 2)], [0.5, Vector2(-4, 70)], [0.85, Vector2(-20, 130)], [0.95, Vector2(-20, 120)], [1.1, Vector2(-20, 126)]],
+	}, {"quadril": [[0.0, Vector2.ZERO], [0.12, Vector2(-10, 2)], [0.5, Vector2(-4, 36)], [0.85, Vector2(-20, 130)], [0.95, Vector2(-20, 120)], [1.1, Vector2(-20, 126)]],
+		"canela_frente": [[0.0, Vector2.ZERO], [0.5, Vector2(0, -36)], [0.85, Vector2(0, -6)], [1.1, Vector2.ZERO]],
+		"canela_tras": [[0.0, Vector2.ZERO], [0.5, Vector2(0, -33)], [0.85, Vector2(0, -5)], [1.1, Vector2.ZERO]],
 		"tronco": [[0.0, Vector2.ZERO], [1.1, Vector2.ZERO]]},
-		[[1.1, "morreu"]]))
+		[[1.1, "morreu"]], {"coxa_frente": [[0.0, 1.0], [0.5, 0.7], [0.85, 0.95], [1.1, 1.0]],
+		"coxa_tras": [[0.0, 1.0], [0.5, 0.7], [0.85, 0.95], [1.1, 1.0]]}))
 	return lib
