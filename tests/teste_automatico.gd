@@ -522,6 +522,35 @@ func _testar_jogo() -> void:
 				if str(prop.get("name", "")) == "anchor":
 					ancora_ok = str(prop.get("layer", "")) == "ground" and prop.get("degrau", []).size() >= 5 and prop.get("collisions", []).is_empty()
 		_checar(ancora_ok, "ancora de Valdoria deitada no chao, sem colisao e com degrau")
+		# visual do equipamento: Conjunto de Ouro muda o heroi; o elmo pode ficar escondido
+		if str(player.get("class_name_selected")) == "Guerreiro":
+			var guardado: Dictionary = player.inventory.equipment.duplicate()
+			var tex_antes: Texture2D = player.sprite.texture
+			for par in [["head", "Elmo de Ouro"], ["chest", "Peitoral de Ouro"], ["legs", "Calca de Ouro"]]:
+				player.inventory.equipment[par[0]] = par[1]
+			player.recalculate_equipment()
+			var mudou: bool = player.sprite.texture != tex_antes and str(player.get("visual_tronco")) == "ouro" and str(player.get("visual_pernas")) == "ouro"
+			player.definir_esconder_elmo(true)
+			var escondeu: bool = str(player.call("_cabeca_visivel")) == "" and player.sprite.texture is ImageTexture and bool(player.to_save().get("esconder_elmo"))
+			player.definir_esconder_elmo(false)
+			# so a espada: corpo de roupa de baixo + camada da arma
+			for s in ["head", "chest", "legs", "foot_left", "foot_right", "shield"]:
+				player.inventory.equipment[s] = ""
+			player.inventory.equipment["weapon"] = "Espada de Ferro"
+			player.recalculate_equipment()
+			var arma_ok: bool = str(player.get("visual_arma")) != "" and str(player.get("visual_tronco")) == "" and player.sprite.texture is ImageTexture
+			# nada equipado: a roupa de baixo pura (arquivo da pasta pele)
+			player.inventory.equipment["weapon"] = ""
+			player.recalculate_equipment()
+			var pele_ok: bool = (player.sprite.texture as Texture2D).resource_path.contains("/pele/")
+			# anel/amuleto/joia nao aparecem no boneco: continua so a roupa de baixo
+			player.inventory.equipment["amulet"] = "Amuleto Fraco"
+			player.inventory.equipment["ring"] = "Anel Simples"
+			player.recalculate_equipment()
+			pele_ok = pele_ok and (player.sprite.texture as Texture2D).resource_path.contains("/pele/")
+			player.inventory.equipment = guardado
+			player.recalculate_equipment()
+			_checar(mudou and escondeu and arma_ok and pele_ok, "equipamento por camadas: ouro aparece (%s), elmo escondido (%s), espada sozinha (%s), sem nada = roupa de baixo (%s)" % [_sim(mudou), _sim(escondeu), _sim(arma_ok), _sim(pele_ok)])
 		# comida com bonus: Espetinho do Cacador = +8% de dano por 5 min
 		var dano_antes := float(player.get("companion_physical_damage_pct"))
 		player.inventory.add_item("Espetinho do Cacador", 1)

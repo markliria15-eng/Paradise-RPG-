@@ -425,7 +425,7 @@ func _atualizar_coleta(delta: float) -> void:
 	coletando["t"] = float(coletando["t"]) + delta
 	barra.max_value = float(coletando["dur"])
 	barra.value = float(coletando["t"])
-	barra.global_position = player.global_position + Vector2(-35, -118)
+	barra.global_position = player.global_position + Vector2(-35, -142)  # acima do nome do heroi
 	if float(coletando["t"]) >= float(coletando["dur"]):
 		_terminar_coleta(ponto)
 
@@ -777,9 +777,9 @@ func _atualizar_criacao(delta: float) -> void:
 	criando["t"] = float(criando["t"]) + delta
 	barra.max_value = float(criando["dur"])
 	barra.value = float(criando["t"])
-	barra.global_position = player.global_position + Vector2(-35, -118)
+	barra.global_position = player.global_position + Vector2(-35, -142)  # acima do nome do heroi
 	if barra_txt != null and is_instance_valid(barra_txt):
-		barra_txt.global_position = player.global_position + Vector2(-130, -146)
+		barra_txt.global_position = player.global_position + Vector2(-130, -170)
 	if float(criando["t"]) >= float(criando["dur"]):
 		_fim_criacao(true)
 
@@ -822,7 +822,7 @@ func _texto_barra(texto: String, pct: float = -1.0) -> void:
 	barra_txt.visible = not texto.is_empty()
 	barra_txt.add_theme_color_override("font_color", cor_chance(pct) if pct >= 0.0 else Color("#ffe8a3"))
 	if main.player != null:
-		barra_txt.global_position = main.player.global_position + Vector2(-130, -146)
+		barra_txt.global_position = main.player.global_position + Vector2(-130, -170)
 
 
 # verde = facil, amarelo = medio, vermelho = arriscado

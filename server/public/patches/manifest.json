@@ -2,9 +2,9 @@
   "ok": true,
   "game": "Paradise RPG",
   "channel": "beta",
-  "version": "2026.11.23.5",
+  "version": "2026.11.24.7",
   "min_app_version": "0.1.7",
-  "generated_at": "2026-11-23T13:11:02.783Z",
+  "generated_at": "2026-11-25T01:02:39.006Z",
   "files": [
     {
       "path": "data/armor_sets_manifest.json",

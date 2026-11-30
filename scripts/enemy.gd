@@ -519,7 +519,9 @@ func _player_visible_height() -> float:
 
 static func _visible_rect(texture: Texture2D) -> Rect2:
 	var key := texture.resource_path
-	if not key.is_empty() and _visible_rect_cache.has(key):
+	if key.is_empty():
+		key = "id:%d" % texture.get_instance_id()  # quadro montado do equipamento (ImageTexture)
+	if _visible_rect_cache.has(key):
 		return _visible_rect_cache[key]
 	var rect := Rect2(Vector2.ZERO, texture.get_size())
 	var image := texture.get_image()

@@ -1241,6 +1241,16 @@ func _show_equipment_window() -> void:
 				grid.add_child(spacer)
 				continue
 			grid.add_child(_equipment_slot_button(slot_name, slot_data))
+	# elmo equipado mas escondido: continua dando os atributos, so nao aparece no personagem
+	var elmo := CheckButton.new()
+	elmo.text = "Mostrar elmo no personagem"
+	elmo.button_pressed = not bool(player.get("esconder_elmo"))
+	elmo.add_theme_color_override("font_color", Color("#e6dcc3"))
+	elmo.add_theme_font_size_override("font_size", 14)
+	elmo.toggled.connect(func(ligado: bool) -> void:
+		if player.has_method("definir_esconder_elmo"):
+			player.definir_esconder_elmo(not ligado))
+	box.add_child(elmo)
 
 func _show_quests() -> void:
 	if panel.visible and current_panel == "quests":

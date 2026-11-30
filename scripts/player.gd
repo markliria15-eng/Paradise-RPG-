@@ -101,6 +101,29 @@ var idle_anim_time := 0.0
 var action_anim := ""
 var action_time := 0.0
 var action_frame_cache: Dictionary = {}
+# Visual do equipamento por camadas (equip_visual/<classe>/): o corpo de roupa de baixo (pele/<quadro>) e
+# por cima, cada uma num arquivo so com a peca: capa, pernas, tronco, cabeca (do conjunto equipado em cada
+# espaco; peca sem desenho proprio usa as camadas da armadura de sempre "_base") e por fim escudo e arma
+# (armas/<material>/). Espaco vazio = pele a mostra. Ver _compor_equip e tools/equip_visual/.
+const EQUIP_VISUAL_ROOT := "res://assets/sprites/equip_visual"
+const EQUIP_VISUAL_SETS := {"Set de Ouro": "ouro"}
+const EQUIP_VISUAL_PELE := "pele"  # roupa de baixo, maos vazias
+const EQUIP_VISUAL_BASE := "_base"  # armadura de sempre da classe (item sem desenho proprio)
+const EQUIP_SLOTS_CABECA := ["head", "helmet"]
+const EQUIP_SLOTS_TRONCO := ["chest", "armor"]
+const EQUIP_SLOTS_PERNAS := ["legs", "pants", "foot_left", "foot_right", "boots"]
+# material da arma pelo nome do item (pasta armas/<material>; sem pasta usa armas/padrao)
+const EQUIP_MATERIAIS := [["Enferruj", "enferrujada"], ["Ouro", "ouro"], ["Titanio", "titanio"], ["Mithril", "mithril"],
+	["Obsidiana", "obsidiana"], ["Crista", "cristal"], ["Celest", "celeste"], ["Infernal", "infernal"], ["Ferro", "ferro"]]
+var esconder_elmo := false  # elmo continua equipado (atributos), so nao aparece
+var visual_cabeca := ""  # "" = nada (pele); "ouro", "_base"...
+var visual_tronco := ""
+var visual_pernas := ""
+var visual_arma := ""  # material da arma ("" = maos vazias)
+var visual_escudo := ""
+var _equip_tex_cache: Dictionary = {}
+var _equip_img_cache: Dictionary = {}
+var _equip_assinatura := ""
 var is_dying := false
 var death_emitted := false
 # Animacao de profissao em loop (profissoes.gd): "martelo", "picareta", "machado", "colher", "moer",
@@ -614,6 +637,7 @@ func recalculate_equipment() -> void:
 	_apply_talents()
 	vida = clamp(int(vida_max * keep_hp_ratio), 1, vida_max)
 	mana = clamp(int(mana_max * keep_mp_ratio), 0, mana_max)
+	atualizar_visual_equip()
 	stats_changed.emit()
 
 func _apply_set_bonuses() -> void:
@@ -716,7 +740,8 @@ func to_save() -> Dictionary:
 		"ataque": ataque, "ataque_distancia": ataque_distancia, "defesa": defesa, "raw_ataque": raw_ataque, "raw_defesa": raw_defesa, "velocidade_ataque": velocidade_ataque,
 		"velocidade_movimento": velocidade_movimento, "xp_ataque": xp_ataque,
 		"xp_defesa": xp_defesa, "xp_speed_attack": xp_speed_attack,
-		"speed_attack_level": speed_attack_level, "skills": skills, "inventory": inventory.to_save()
+		"speed_attack_level": speed_attack_level, "skills": skills, "inventory": inventory.to_save(),
+		"esconder_elmo": esconder_elmo
 	}
 
 func from_save(data: Dictionary, database: ItemDatabase, class_db: ClassDatabase) -> void:
@@ -735,6 +760,7 @@ func from_save(data: Dictionary, database: ItemDatabase, class_db: ClassDatabase
 	xp_speed_attack = int(data.get("xp_speed_attack", 0))
 	speed_attack_level = int(data.get("speed_attack_level", 1))
 	skills = data.get("skills", SkillProgressionSystem.default_skills())
+	esconder_elmo = bool(data.get("esconder_elmo", false))
 	inventory.from_save(data.get("inventory", {}))
 	recalculate_equipment()
 	vida = int(data.get("vida", vida_max))
@@ -1028,6 +1054,9 @@ func _class_sprite_prefix(chosen_class: String) -> String:
 			return "guerreiro"
 		"Mago":
 			return "mago"
+		"Maga de Fogo", "Maga":
+			# sem isto a maga nunca virava de lado/costas nem andava (ficava sempre de frente)
+			return "maga_de_fogo"
 		"Arqueiro":
 			return "arqueiro"
 	return ""
@@ -1043,10 +1072,164 @@ func _set_player_sprite(path: String, flip_h: bool) -> void:
 		return
 	current_sprite_path = path
 	current_sprite_flip = flip_h
-	sprite.texture = load(path)
-	sprite.flip_h = flip_h
+	var com_equip := _textura_com_equip(path, flip_h)
+	sprite.texture = com_equip[0]
+	sprite.flip_h = bool(com_equip[1])
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_fit_player_sprite()
+
+# --- Visual do equipamento -------------------------------------------------------------
+
+# Conjunto (pasta) das pecas equipadas nesses espacos: "" sem peca, a pasta do conjunto se tiver
+# desenho, senao a armadura de sempre da classe.
+func _visual_dos_slots(slots: Array) -> String:
+	var folder := _class_pack_folder(class_name_selected)
+	if folder.is_empty() or inventory == null or item_db == null:
+		return ""
+	var tem_item := false
+	for slot in slots:
+		var item_name := str(inventory.equipment.get(slot, ""))
+		if item_name.is_empty():
+			continue
+		tem_item = true
+		var vis := str(EQUIP_VISUAL_SETS.get(str(item_db.get_item(item_name).get("set", "")), ""))
+		if not vis.is_empty() and _tem_visual(folder, vis):
+			return vis
+	return EQUIP_VISUAL_BASE if tem_item and _tem_visual(folder, EQUIP_VISUAL_BASE) else ""
+
+# material da arma/escudo equipado ("" = nada)
+func _visual_material(slot: String) -> String:
+	var folder := _class_pack_folder(class_name_selected)
+	if folder.is_empty() or inventory == null:
+		return ""
+	var item_name := str(inventory.equipment.get(slot, ""))
+	if item_name.is_empty():
+		return ""
+	for par in EQUIP_MATERIAIS:
+		if item_name.contains(str(par[0])) and _tem_visual(folder, "armas/" + str(par[1])):
+			return str(par[1])
+	return "padrao"
+
+# compatibilidade: o que aparece num espaco sem peca (a pele)
+func _visual_vazio() -> String:
+	return ""
+
+func _tem_visual(folder: String, vis: String) -> bool:
+	return FileAccess.file_exists("%s/%s/%s/camadas.json" % [EQUIP_VISUAL_ROOT, folder, vis])
+
+func _tem_pele() -> bool:
+	var folder := _class_pack_folder(class_name_selected)
+	return not folder.is_empty() and _tem_visual(folder, EQUIP_VISUAL_PELE)
+
+# Chamado ao trocar equipamento ou a opcao de esconder o elmo: refaz o quadro atual.
+func atualizar_visual_equip() -> void:
+	var cab := _visual_dos_slots(EQUIP_SLOTS_CABECA)
+	var tro := _visual_dos_slots(EQUIP_SLOTS_TRONCO)
+	var per := _visual_dos_slots(EQUIP_SLOTS_PERNAS)
+	var arma := _visual_material("weapon")
+	var escudo := _visual_material("shield")
+	var assinatura := "%s|%s|%s|%s|%s|%s|%s" % [class_name_selected, cab, tro, per, arma, escudo, esconder_elmo]
+	if assinatura == _equip_assinatura:
+		return
+	_equip_assinatura = assinatura
+	visual_cabeca = cab
+	visual_tronco = tro
+	visual_pernas = per
+	visual_arma = arma
+	visual_escudo = escudo
+	_equip_tex_cache.clear()
+	if sprite != null and not current_sprite_path.is_empty():
+		var p := current_sprite_path
+		var f := current_sprite_flip
+		current_sprite_path = ""
+		_set_player_sprite(p, f)
+
+func definir_esconder_elmo(valor: bool) -> void:
+	esconder_elmo = valor
+	atualizar_visual_equip()
+
+func _cabeca_visivel() -> String:
+	return "" if esconder_elmo else visual_cabeca
+
+# Devolve [textura, flip_h] do quadro montado com o equipamento.
+func _textura_com_equip(path: String, flip_h: bool) -> Array:
+	var folder := _class_pack_folder(class_name_selected)
+	var arq := path.get_file()
+	if folder.is_empty() or not arq.begins_with(folder + "_") or not _tem_pele():
+		return [load(path), flip_h]
+	# as camadas so tem o lado esquerdo: virado para a direita, usa o esquerdo espelhado
+	if arq.contains("_right"):
+		var esq := arq.replace("_right", "_left")
+		if ResourceLoader.exists("%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, EQUIP_VISUAL_PELE, esq]):
+			arq = esq
+			flip_h = not flip_h
+	var pele := "%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, EQUIP_VISUAL_PELE, arq]
+	if not ResourceLoader.exists(pele):
+		return [load(path), flip_h]
+	var cab := _cabeca_visivel()
+	if cab.is_empty() and visual_tronco.is_empty() and visual_pernas.is_empty() and visual_arma.is_empty() and visual_escudo.is_empty():
+		return [load(pele), flip_h]
+	var chave := "%s|%s|%s|%s|%s|%s" % [arq, cab, visual_tronco, visual_pernas, visual_arma, visual_escudo]
+	if not _equip_tex_cache.has(chave):
+		_equip_tex_cache[chave] = _compor_equip(folder, arq, cab, visual_tronco, visual_pernas, visual_arma, visual_escudo)
+	return [_equip_tex_cache[chave], flip_h]
+
+func _equip_img(path: String) -> Image:
+	if _equip_img_cache.has(path):
+		return _equip_img_cache[path]
+	if _equip_img_cache.size() > 300:
+		_equip_img_cache.clear()  # quadros e camadas de 192/256 px: ~45 MB no maximo
+	var img: Image = null
+	if ResourceLoader.exists(path):
+		var tex: Texture2D = load(path)
+		if tex != null:
+			img = tex.get_image()
+			if img != null:
+				if img.is_compressed():
+					img.decompress()
+				img.convert(Image.FORMAT_RGBA8)
+	_equip_img_cache[path] = img
+	return img
+
+# Monta o quadro: corpo de roupa de baixo (menos as partes trocadas pelas pecas) -> capa -> pernas -> tronco -> cabeca -> escudo -> arma. Cada camada so tem os pixels da peca.
+func _compor_equip(folder: String, arq: String, cab: String, tro: String, per: String, arma: String, escudo: String) -> Texture2D:
+	var pele := _equip_img("%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, EQUIP_VISUAL_PELE, arq])
+	if pele == null:
+		return load("%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, EQUIP_VISUAL_PELE, arq])
+	var out := Image.create_empty(pele.get_width(), pele.get_height(), false, Image.FORMAT_RGBA8)
+	# a capa recortada so tem o que aparece (o corpo ja a cobria no desenho), entao vai por cima do corpo
+	out.blend_rect(pele, Rect2i(Vector2i.ZERO, pele.get_size()), Vector2i.ZERO)
+	# a peca TROCA a parte do corpo: apaga o pe/perna/braco/cabelo que ela cobre (sem sobrepor)
+	_equip_apaga(out, folder, per, "apaga_pernas", arq)
+	_equip_apaga(out, folder, tro, "apaga_tronco", arq)
+	_equip_apaga(out, folder, cab, "apaga_cabeca", arq)
+	_equip_camada(out, folder, tro, "capa", arq)
+	_equip_camada(out, folder, per, "pernas", arq)
+	_equip_camada(out, folder, tro, "tronco", arq)
+	_equip_camada(out, folder, cab, "cabeca", arq)
+	if not escudo.is_empty():
+		_equip_camada(out, folder, "armas/" + escudo, "escudo", arq)
+	if not arma.is_empty():
+		_equip_camada(out, folder, "armas/" + arma, "arma", arq)
+	return ImageTexture.create_from_image(out)
+
+func _equip_apaga(out: Image, folder: String, conj: String, mascara: String, arq: String) -> void:
+	if conj.is_empty():
+		return
+	var m := _equip_img("%s/%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, conj, mascara, arq])
+	if m == null or m.get_size() != out.get_size():
+		return
+	var vazio := Image.create_empty(out.get_width(), out.get_height(), false, Image.FORMAT_RGBA8)
+	out.blit_rect_mask(vazio, m, Rect2i(Vector2i.ZERO, out.get_size()), Vector2i.ZERO)
+
+func _equip_camada(out: Image, folder: String, conj: String, camada: String, arq: String) -> void:
+	if conj.is_empty():
+		return
+	var img := _equip_img("%s/%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, conj, camada, arq])
+	if img == null and conj.begins_with("armas/"):
+		img = _equip_img("%s/%s/armas/padrao/%s/%s" % [EQUIP_VISUAL_ROOT, folder, camada, arq])
+	if img != null and img.get_size() == out.get_size():
+		out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i.ZERO)
 
 # Sobe o heroi (sprite, nome e vida) para sentar na sela; 0 = no chao.
 func set_mount_lift(value: float, hide_body: bool = false) -> void:
