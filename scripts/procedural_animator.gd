@@ -210,6 +210,8 @@ func _aplicar(escala_mul: Vector2, deslocamento: Vector2, rotacao: float, passo:
 	var tex: Texture2D = _sprite.get("texture") as Texture2D
 	if tex != null:
 		altura = float(tex.get_height())
+		if int(altura) == 256:  # quadros de 256 (ataque/profissao) tem o mesmo centro e escala dos de 192
+			altura = 192.0
 	var pes_local := Vector2(0.0, altura * pes_fracao)
 	var pes_antes := pes_local * _base_escala
 	var pes_depois := (pes_local * escala).rotated(rotacao)
