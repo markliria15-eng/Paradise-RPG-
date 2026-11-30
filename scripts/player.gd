@@ -155,6 +155,13 @@ const WALK_CLASS_ASSET_ROOT := "res://assets/sprites/player_frames_caminhada_cla
 @onready var sprite: Sprite2D = $Sprite2D
 # Animacao procedural (respiracao, passo, esticar/achatar, recuo): no ProceduralAnimator da cena
 @onready var animador: ProceduralAnimator = get_node_or_null("ProceduralAnimator") as ProceduralAnimator
+# Ataque em 3 tempos (antecipacao, golpe, recuperacao): o AnimationPlayer "TemposAtaque" da cena troca o
+# quadro do ataque (ataque_quadro) e chama _tempo_antecipacao/_tempo_golpe/_tempo_recuperacao/_tempo_fim.
+# O dano, o acerto e os efeitos saem em _tempo_golpe, no quadro exato do golpe.
+@onready var tempos_ataque: AnimationPlayer = get_node_or_null("TemposAtaque") as AnimationPlayer
+var ataque_quadro := -1
+var _golpe_pendente: Array = []
+var _golpes_pedidos := 0
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var name_label: Label = $NameLabel
 var shadow_sprite: Sprite2D
@@ -388,10 +395,7 @@ func basic_attack() -> void:
 		message_requested.emit("Zona segura: ataques bloqueados perto dos portais.")
 		return
 	_gain_speed_attack_xp()
-	attack_requested.emit(1.0, alcance, "basic_attack")
-	_play_action("attack")
-	if animador != null:
-		animador.atacar(_vetor_olhar())
+	pedir_golpe(1.0, alcance, "basic_attack")
 	_start_attack_cooldown()
 
 func use_skill(index: int) -> void:
@@ -404,13 +408,16 @@ func use_skill(index: int) -> void:
 		return
 	if not SkillSystem.can_use(self, skill):
 		return
+	var golpes_antes := _golpes_pedidos
 	SkillSystem.cast(self, skill)
 	_add_skill_xp("magic", 4)
 	_gain_speed_attack_xp()
 	self_effect_requested.emit(str(skill.get("id", "")))
-	_play_action("attack")
-	if animador != null:
-		animador.atacar(_vetor_olhar())
+	if _golpes_pedidos == golpes_antes:
+		# habilidade sem golpe (buff, escudo, pulo): so o gesto de ataque
+		_play_action("attack")
+		if animador != null:
+			animador.atacar(_vetor_olhar())
 	_start_attack_cooldown()
 
 func _start_attack_cooldown() -> void:
@@ -864,6 +871,10 @@ func _update_action_sprite(delta: float) -> bool:
 	if frames.is_empty():
 		action_anim = ""
 		return false
+	if action_anim == "attack" and ataque_quadro >= 0:
+		# quadro controlado pelo AnimationPlayer dos 3 tempos
+		_set_player_sprite(str(frames[mini(ataque_quadro, frames.size() - 1)]), false)
+		return true
 	action_time += delta
 	var frame_time: float = float(ACTION_FRAME_TIME.get(action_anim, 0.08))
 	var index := int(action_time / frame_time)
@@ -1342,3 +1353,68 @@ func _vetor_olhar() -> Vector2:
 		"right":
 			return Vector2.RIGHT
 	return Vector2.DOWN
+
+
+# ---------- Ataque em 3 tempos ----------
+## Pede um golpe: toca antecipacao -> golpe -> recuperacao e so manda o dano no quadro do golpe.
+## area = true para habilidades em area (skill_area_requested). Sem o AnimationPlayer, golpeia na hora.
+func pedir_golpe(power: float, radius: float, skill_id: String, area: bool = false) -> void:
+	_golpes_pedidos += 1
+	if tempos_ataque == null or not tempos_ataque.has_animation("ataque") or _action_frames("attack", current_sprite_direction).is_empty():
+		_soltar_golpe([area, power, radius, skill_id])
+		_play_action("attack")
+		if animador != null:
+			animador.atacar(_vetor_olhar())
+		return
+	if not _golpe_pendente.is_empty():
+		_tempo_golpe()  # golpe anterior ainda nao saiu: solta antes de comecar outro
+	_golpe_pendente = [area, power, radius, skill_id]
+	action_anim = "attack"
+	action_time = 0.0
+	ataque_quadro = 0
+	tempos_ataque.stop()
+	tempos_ataque.play("ataque")
+
+func pedir_golpe_area(power: float, radius: float, skill_id: String) -> void:
+	pedir_golpe(power, radius, skill_id, true)
+
+func _soltar_golpe(g: Array) -> void:
+	if g.is_empty() or is_dying:
+		return
+	if bool(g[0]):
+		skill_area_requested.emit(float(g[1]), float(g[2]), str(g[3]))
+	else:
+		attack_requested.emit(float(g[1]), float(g[2]), str(g[3]))
+
+func _tempo_antecipacao() -> void:
+	if animador != null:
+		animador.antecipar(_vetor_olhar(), _duracao_tempo(0))
+
+func _tempo_golpe() -> void:
+	var g := _golpe_pendente
+	_golpe_pendente = []
+	if animador != null and not g.is_empty():
+		animador.golpear(_vetor_olhar(), _duracao_tempo(1))
+	if not is_stunned():
+		_soltar_golpe(g)
+
+func _tempo_recuperacao() -> void:
+	if animador != null:
+		animador.recuperar(_duracao_tempo(2))
+
+func _tempo_fim() -> void:
+	if not _golpe_pendente.is_empty():
+		_tempo_golpe()
+	ataque_quadro = -1
+	if action_anim == "attack":
+		action_anim = ""
+
+# duracao de cada tempo, lida das chaves da animacao (mexer no AnimationPlayer ajusta tudo junto)
+func _duracao_tempo(i: int) -> float:
+	if tempos_ataque == null or not tempos_ataque.has_animation("ataque"):
+		return -1.0
+	var anim := tempos_ataque.get_animation("ataque")
+	var trilha := anim.find_track(NodePath("."), Animation.TYPE_METHOD)
+	if trilha < 0 or anim.track_get_key_count(trilha) < i + 2:
+		return -1.0
+	return anim.track_get_key_time(trilha, i + 1) - anim.track_get_key_time(trilha, i)

@@ -22,6 +22,11 @@ var boss := false
 var target: Player
 var attack_timer := 0.0
 var visual_attack_timer := 0.0
+# Ataque em 3 tempos: o golpe comeca (antecipacao nos primeiros quadros) e o dano so sai no quadro do golpe,
+# se o heroi ainda estiver no alcance. Da tempo de ver o golpe vindo e desviar.
+const GOLPE_ANTECIPACAO := 0.16
+var _golpe_timer := 0.0
+var _golpe_dano := 0
 var pose_frame_time := 0.0  # pose de golpe de chefe (play_pose): tempo de cada quadro
 var is_targeted := false
 var base_defesa := 0
@@ -257,6 +262,7 @@ func _physics_process(delta: float) -> void:
 			burn_tick_timer = 1.0
 			receive_damage(max(1, burn_damage))
 	if target.in_safe_zone or (safe_zone_checker.is_valid() and bool(safe_zone_checker.call(global_position))):
+		_golpe_timer = 0.0
 		_cancel_charge()
 		velocity = Vector2.ZERO
 		_update_visual_animation(delta)
@@ -280,15 +286,18 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2.ZERO
 	if attack_timer > 0:
 		attack_timer -= delta
+	if _golpe_timer > 0.0:
+		_golpe_timer -= delta
+		if _golpe_timer <= 0.0:
+			_soltar_golpe(distance)
 	if distance <= 42.0 * body_reach and attack_timer <= 0:
 		attack_timer = 1.25
 		if boss:
 			attack_timer = BOSS_ENRAGED_ATTACK_INTERVAL if _is_enraged() else BOSS_ATTACK_INTERVAL
-		var damage := CombatSystem.physical_damage(ataque, target.defesa)
+		_golpe_dano = CombatSystem.physical_damage(ataque, target.defesa)
+		_golpe_timer = GOLPE_ANTECIPACAO
 		_prepare_special_visual()
-		target.last_hit = {"golpe": "chefe_corpo_a_corpo" if boss else "inimigo_comum", "de": enemy_name}
-		target.receive_damage(damage, poison_chance, global_position)
-		visual_attack_timer = max(0.18, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
+		visual_attack_timer = max(GOLPE_ANTECIPACAO + 0.12, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
 	_update_visual_animation(delta)
 	z_index = clampi(int(global_position.y), -1024, 1024)
 
@@ -802,6 +811,7 @@ func apply_pet_debuff(kind: String, amount: float, duration: float) -> void:
 
 func apply_stun(duration: float) -> void:
 	stun_timer = max(stun_timer, duration)
+	_golpe_timer = 0.0  # atordoado no meio do golpe: o golpe nao sai
 	label.add_theme_color_override("font_color", Color("#8fd7ff"))
 
 func apply_burn(amount: int, duration: float) -> void:
@@ -872,3 +882,13 @@ func _sprite_path(name_value: String) -> String:
 		"General Infernal":
 			return "res://assets/sprites/enemy_general_infernal.png"
 	return "res://assets/sprites/enemy_javali.png"
+
+
+# Quadro do golpe: o dano so sai se o heroi ainda estiver perto (um pouco mais que o alcance de inicio).
+func _soltar_golpe(distance: float) -> void:
+	if vida <= 0 or target == null or not is_instance_valid(target):
+		return
+	if distance > 52.0 * body_reach:
+		return
+	target.last_hit = {"golpe": "chefe_corpo_a_corpo" if boss else "inimigo_comum", "de": enemy_name}
+	target.receive_damage(_golpe_dano, poison_chance, global_position)

@@ -134,6 +134,30 @@ func atacar(direcao: Vector2 = Vector2.ZERO) -> void:
 		_tocar_empurrao([[-d * ataque_avanco_px * 0.5, ataque_antecipacao_s], [d * ataque_avanco_px, ataque_golpe_s], [Vector2.ZERO, ataque_volta_s]], 0.0)
 
 
+## Ataque em 3 tempos, cada um chamado no quadro certo (pelo AnimationPlayer do ataque):
+## antecipar = recua e achata (fica segurado); golpear = estica e avanca rapido; recuperar = volta ao normal.
+func antecipar(direcao: Vector2 = Vector2.ZERO, duracao: float = -1.0) -> void:
+	var t := ataque_antecipacao_s if duracao <= 0.0 else duracao
+	var d := direcao.normalized() if direcao.length() > 0.01 else Vector2.ZERO
+	_tocar_esticar([[ataque_antecipar, t, Tween.EASE_OUT]])
+	if d != Vector2.ZERO and ataque_avanco_px > 0.0:
+		_tocar_empurrao([[-d * ataque_avanco_px * 0.6, t]], 0.0)
+
+
+func golpear(direcao: Vector2 = Vector2.ZERO, duracao: float = -1.0) -> void:
+	var t := ataque_golpe_s if duracao <= 0.0 else duracao
+	var d := direcao.normalized() if direcao.length() > 0.01 else Vector2.ZERO
+	_tocar_esticar([[ataque_golpe, t, Tween.EASE_OUT]], Tween.TRANS_EXPO)
+	if d != Vector2.ZERO and ataque_avanco_px > 0.0:
+		_tocar_empurrao([[d * ataque_avanco_px, t]], 0.0)
+
+
+func recuperar(duracao: float = -1.0) -> void:
+	var t := ataque_volta_s if duracao <= 0.0 else duracao
+	_tocar_esticar([[Vector2.ONE, t, Tween.EASE_IN_OUT]])
+	_tocar_empurrao([[Vector2.ZERO, t]], 0.0)
+
+
 ## Recuo ao levar dano: o desenho e empurrado para longe de quem bateu e volta.
 func levar_dano(de_onde: Vector2 = Vector2.ZERO) -> void:
 	var d := de_onde.normalized() if de_onde.length() > 0.01 else Vector2.ZERO

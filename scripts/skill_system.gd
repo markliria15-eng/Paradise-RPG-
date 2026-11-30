@@ -32,13 +32,13 @@ static func cast(player: Player, skill: Dictionary) -> void:
 			player.agility_attack_bonus = float(skill.get("attack_speed_bonus", 0.18))
 			player.agility_timer = float(skill.get("duration", 8.0))
 		"blade_spin", "arcane_blast", "arrow_rain", "death_area", "fire_hurricane":
-			player.skill_area_requested.emit(float(skill.get("power", 1.0)), float(skill.get("radius", 90)), id)
+			player.pedir_golpe_area(float(skill.get("power", 1.0)), float(skill.get("radius", 90)), id)
 		"mystic_shield":
 			player.shield_points += int(skill.get("shield", 60))
 		"quick_jump":
 			player.dash_requested.emit(float(skill.get("distance", 120)), id)
 		_:
-			player.attack_requested.emit(float(skill.get("power", 1.0)), player.alcance, id)
+			player.pedir_golpe(float(skill.get("power", 1.0)), player.alcance, id)
 
 static func cooldown_left(skill: Dictionary) -> float:
 	var id := str(skill.get("id", ""))
