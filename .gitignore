@@ -44,3 +44,6 @@ tools/paradise_bot/config.json
 __pycache__/
 *.pyc
 ci/android/paradise-release.keystore
+
+# roteiros locais de gravacao de video (episodios e antes/depois)
+_video/
