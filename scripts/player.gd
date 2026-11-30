@@ -451,6 +451,8 @@ func receive_damage(amount: int, poison_chance: float = 0.0, de_onde: Vector2 = 
 		_gain_defense_xp()
 		if not is_dying and action_anim != "attack":
 			_play_action("hurt")
+		if not is_dying:
+			HitFeedback.levar_golpe(get_viewport().get_camera_2d(), self, clampf(float(amount) / maxf(1.0, float(vida_max)) * 6.0, 0.25, 1.0))
 		if not is_dying and animador != null:
 			# recuo para longe de quem bateu (sem posicao: para tras de onde esta olhando)
 			animador.levar_dano(global_position - de_onde if de_onde != Vector2.INF else -_vetor_olhar())

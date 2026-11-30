@@ -163,6 +163,15 @@ func _set_current_target(enemy: Enemy) -> void:
 func _spawn_basic_attack_effect(enemy: Enemy) -> void:
 	if enemy == null or not is_instance_valid(enemy):
 		return
+	# rastro da arma na direcao do golpe (arqueiro atira: sem rastro de lamina)
+	var centro_golpe := player.global_position + Vector2(0, -22)
+	match player.class_name_selected:
+		"Arqueiro":
+			pass
+		"Maga de Fogo", "Maga", "Mago":
+			HitFeedback.rastro(world, centro_golpe, centro_golpe.direction_to(enemy.global_position), Color(1.0, 0.55, 0.2), 30.0, 120.0)
+		_:
+			HitFeedback.rastro(world, centro_golpe, centro_golpe.direction_to(enemy.global_position), Color(0.85, 0.9, 1.0))
 	match player.class_name_selected:
 		"Mago":
 			_spawn_travel_projectile("basic_magic", enemy, "res://assets/sprites/effect_arcane_projectile.png", 0.20)

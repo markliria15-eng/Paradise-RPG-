@@ -271,6 +271,11 @@ func _style_panel_button(button: Button) -> void:
 # Numeros de dano: maiores, com contorno, "pulo" ao aparecer e um leve desvio para nao empilhar.
 # big = critico/golpe forte (maior e amarelo dourado quando a cor for a padrao).
 func _spawn_floating_text(pos: Vector2, text: String, color: Color, big: bool = false) -> void:
+	if _numero_de_dano == null:
+		_numero_de_dano = RegEx.create_from_string("^[-+]\\d+!?( pet)?$")
+	if _numero_de_dano.search(text) != null:
+		HitFeedback.numero(world, pos, text, color, big)  # numero de dano: salta em arco e quica
+		return
 	var label := Label.new()
 	label.text = text
 	pos += Vector2(randf_range(-12.0, 12.0), 0.0)

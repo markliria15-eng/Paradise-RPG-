@@ -321,9 +321,8 @@ func apply_hit_reaction(from_pos: Vector2, force: float) -> void:
 	hit_react_timer = HIT_REACT_DURATION
 	if hit_flash_tween != null and hit_flash_tween.is_valid():
 		hit_flash_tween.kill()
-	sprite.modulate = Color(2.6, 2.6, 2.6, 1.0)
-	hit_flash_tween = create_tween()
-	hit_flash_tween.tween_property(sprite, "modulate", _rest_modulate(), 0.16)
+		sprite.modulate = _rest_modulate()
+	HitFeedback.piscar(sprite)  # flash branco por shader (o modulate fica com a cor de elite/descanso)
 
 func _update_charge(delta: float) -> bool:
 	var distance := global_position.distance_to(target.global_position)

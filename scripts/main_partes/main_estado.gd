@@ -564,3 +564,5 @@ var launcher_boot_started := false
 # Chao do mapa carregado por proximidade (main.gd -> _update_map_stream)
 const MAP_STREAM_MARGIN := 420.0
 var map_stream_timer := 0.0
+# numeros de dano (texto "-12", "+5", "-8!") saltam em arco pelo HitFeedback
+var _numero_de_dano: RegEx
