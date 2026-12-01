@@ -1439,6 +1439,7 @@ func _load_map(map_id: String, spawn_position: Vector2 = Vector2.ZERO) -> void:
 	_update_map_stream(true)  # o chao em volta do ponto de chegada ja aparece no 1o quadro
 	_cleanup_remote_players_for_map()
 	DayNightCycle.entrar_mapa(resolved_map_id)
+	Atmosfera.preparar_mapa(self)  # luzes das casas/tochas e lanterna do jogador
 	_flash(str(map_data.get("name", resolved_map_id)))
 
 func _consume_launcher_auto_start_offline() -> bool:

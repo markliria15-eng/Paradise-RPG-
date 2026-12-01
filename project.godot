@@ -22,6 +22,7 @@ PatchClient="*res://client/scripts/patch_client.gd"
 ThemeManager="*res://scripts/theme_manager.gd"
 AudioManager="*res://scripts/audio_manager.gd"
 DayNightCycle="*res://scripts/day_night_cycle.gd"
+Atmosfera="*res://scripts/atmosfera.gd"
 
 [display]
 window/size/viewport_width=1280

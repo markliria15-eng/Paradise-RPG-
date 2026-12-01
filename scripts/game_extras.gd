@@ -924,6 +924,25 @@ func show_settings() -> void:
 		)
 		row3.add_child(b)
 	row3.add_child(zoom_label)
+	box.add_child(main._panel_label("Qualidade grafica (Baixa: para celulares fracos; desliga efeitos pesados de luz, neblina e sombra).", 16, Color("#fff3cf")))
+	var row4 := HBoxContainer.new()
+	box.add_child(row4)
+	var botoes_q: Array[Button] = []
+	for nivel in 3:
+		var bq := Button.new()
+		main._style_panel_button(bq)
+		botoes_q.append(bq)
+		row4.add_child(bq)
+	var marcar_q := func() -> void:
+		for nivel in 3:
+			botoes_q[nivel].text = ("> %s <" if nivel == Atmosfera.qualidade else "%s") % Atmosfera.NOMES_QUALIDADE[nivel]
+	for nivel in 3:
+		var n := nivel
+		botoes_q[nivel].pressed.connect(func() -> void:
+			Atmosfera.definir_qualidade(n)
+			marcar_q.call()
+		)
+	marcar_q.call()
 
 
 # ======================= 11. sons de acao =======================
