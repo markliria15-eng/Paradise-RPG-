@@ -69,8 +69,16 @@ func adiantar(horas: float) -> void:
 	definir_hora(hora + horas)
 
 func cor_atual() -> Color:
-	var c := cores.sample(hora_efetiva() / 24.0)
-	return Color.WHITE.lerp(c, intensidade)
+	var c := Color.WHITE.lerp(cores.sample(hora_efetiva() / 24.0), intensidade)
+	var clima := get_node_or_null("/root/Clima")
+	if clima != null:
+		c *= clima.tinta()
+	return c
+
+## Reaplica a cor (o Clima chama quando escurece com chuva ou num relampago).
+func atualizar_cor() -> void:
+	if _modulador != null and is_instance_valid(_modulador):
+		_modulador.color = cor_atual()
 
 ## 0 = dia claro, 1 = noite fechada. Usado pelas luzes (etapa 2) e efeitos.
 func escuridao() -> float:

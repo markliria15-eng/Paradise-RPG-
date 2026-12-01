@@ -15,6 +15,7 @@ func _ready() -> void:
 	game_rules = rules_data if rules_data is Dictionary else {}
 	quest_system.load_quests()
 	DayNightCycle.anexar(self)  # cor do mundo pelo horario (Fase Atmosfera)
+	Clima.anexar(self)  # chuva, neve e neblina
 	_load_hud_layout()
 	_build_ui()
 	_setup_mmo_integration()
@@ -95,6 +96,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if tecla == KEY_BRACKETLEFT or tecla == KEY_BRACKETRIGHT:
 			DayNightCycle.adiantar(-1.0 if tecla == KEY_BRACKETLEFT else 1.0)
 			_flash("Hora: " + DayNightCycle.hora_texto())
+			get_viewport().set_input_as_handled()
+			return
+		if tecla == KEY_K:  # K troca o clima (limpo, nublado, chuva, tempestade, neve, neblina)
+			Clima.proximo()
+			_flash("Clima: " + Clima.NOMES[Clima.estado])
 			get_viewport().set_input_as_handled()
 			return
 	# tocar no pet: atende o pedido dele ou faz carinho
@@ -1440,6 +1446,7 @@ func _load_map(map_id: String, spawn_position: Vector2 = Vector2.ZERO) -> void:
 	_cleanup_remote_players_for_map()
 	DayNightCycle.entrar_mapa(resolved_map_id)
 	Atmosfera.preparar_mapa(self)  # luzes das casas/tochas e lanterna do jogador
+	Clima.entrar_mapa(resolved_map_id)
 	_flash(str(map_data.get("name", resolved_map_id)))
 
 func _consume_launcher_auto_start_offline() -> bool:
