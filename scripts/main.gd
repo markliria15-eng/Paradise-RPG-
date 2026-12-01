@@ -14,6 +14,7 @@ func _ready() -> void:
 	var rules_data = JSON.parse_string(FileAccess.get_file_as_string("res://data/game_rules.json"))
 	game_rules = rules_data if rules_data is Dictionary else {}
 	quest_system.load_quests()
+	DayNightCycle.anexar(self)  # cor do mundo pelo horario (Fase Atmosfera)
 	_load_hud_layout()
 	_build_ui()
 	_setup_mmo_integration()
@@ -88,6 +89,14 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if player == null:
 		return
+	# teste no PC (so em build de debug): [ e ] voltam/adiantam 1 hora do dia
+	if OS.is_debug_build() and event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		var tecla := (event as InputEventKey).keycode
+		if tecla == KEY_BRACKETLEFT or tecla == KEY_BRACKETRIGHT:
+			DayNightCycle.adiantar(-1.0 if tecla == KEY_BRACKETLEFT else 1.0)
+			_flash("Hora: " + DayNightCycle.hora_texto())
+			get_viewport().set_input_as_handled()
+			return
 	# tocar no pet: atende o pedido dele ou faz carinho
 	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if pet_follower != null and is_instance_valid(pet_follower):
@@ -1429,6 +1438,7 @@ func _load_map(map_id: String, spawn_position: Vector2 = Vector2.ZERO) -> void:
 	_update_camera_limits()
 	_update_map_stream(true)  # o chao em volta do ponto de chegada ja aparece no 1o quadro
 	_cleanup_remote_players_for_map()
+	DayNightCycle.entrar_mapa(resolved_map_id)
 	_flash(str(map_data.get("name", resolved_map_id)))
 
 func _consume_launcher_auto_start_offline() -> bool:
