@@ -45,6 +45,15 @@ var _tex_brilho: GradientTexture2D
 var _mat_sem_sombra := CanvasItemMaterial.new()
 var _mat_brilho := CanvasItemMaterial.new()
 var _t := 0.0
+var _tex_sombra: Texture2D
+var _mat_agua: ShaderMaterial
+var _aguas: Array = []
+## Casas nao ganham sombra oval (sao grandes demais); arvores e objetos altos ganham.
+const SEM_SOMBRA := ["01_Master_House.png", "02_Healer_House.png", "03_Merchant_House.png",
+	"04_Blacksmith_House.png", "05_Villager_House_A.png", "06_Villager_House_B.png"]
+const NOMES_AGUA := ["EldoriaWater", "ForestLakeWater"]
+## Camada de luz 2 = so o chao recebe sombra das luzes (de cima, a sombra cai no chao).
+const MASCARA_CHAO := 2
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -59,6 +68,9 @@ func _ready() -> void:
 	if cfg.load(CFG) == OK:
 		qualidade = clampi(int(cfg.get_value("graficos", "qualidade", padrao)), 0, 2)
 	get_tree().node_added.connect(_ao_adicionar_no)
+	_tex_sombra = load("res://assets/sprites/decor_shadow_soft.png")
+	_mat_agua = ShaderMaterial.new()
+	_mat_agua.shader = load("res://assets/shaders/agua.gdshader")
 
 func definir_qualidade(nivel: int) -> void:
 	qualidade = clampi(nivel, 0, 2)
@@ -78,12 +90,17 @@ func preparar_mapa(main: Node) -> void:
 		for no in mundo.find_children("*", "Node2D", true, false):
 			if no is Sprite2D or no is AnimatedSprite2D:
 				_luzes_do_objeto(no)
+	if mundo != null:
+		_sombras_e_agua(main, mundo)
 	var jogador: Node2D = main.get("player")
 	if jogador != null and (_lanterna == null or not is_instance_valid(_lanterna) or _lanterna.get_parent() != jogador):
 		_lanterna = _nova_luz(lanterna_raio, lanterna_cor)
 		_lanterna.name = "Lanterna"
 		_lanterna.position = Vector2(0, -30)
+		_lanterna.set_meta("faz_sombra", true)
 		jogador.add_child(_lanterna)
+	if jogador != null:
+		_sombra_oval(jogador)
 	_atualizar(true)
 
 func _luzes_do_objeto(no: Node2D) -> void:
@@ -123,6 +140,7 @@ func _luzes_do_objeto(no: Node2D) -> void:
 		else:
 			var l := _nova_luz(float(dados[0]) / escala, dados[1])
 			l.position = local
+			l.set_meta("faz_sombra", true)
 			no.add_child(l)
 			_luzes.append({"no": l, "energia": float(dados[2]), "tremula": bool(dados[3]), "fase": randf() * 10.0, "tipo": tipo})
 	if not janelas.is_empty():
@@ -140,6 +158,103 @@ func _luzes_do_objeto(no: Node2D) -> void:
 		no.add_child(l)
 		_luzes.append({"no": l, "energia": 0.6, "tremula": false, "fase": 0.0, "tipo": "casa"})
 
+func _sombras_e_agua(main: Node, mundo: Node) -> void:
+	# agua viva
+	_aguas.clear()
+	for nome in NOMES_AGUA:
+		var agua := mundo.get_node_or_null(nome) as CanvasItem
+		if agua != null:
+			if Clima.get("_tex_ruido") != null:
+				_mat_agua.set_shader_parameter("ruido", Clima._tex_ruido)
+			agua.material = _mat_agua
+			_aguas.append(agua)
+	# chao recebe as sombras das luzes
+	for no in get_tree().get_nodes_in_group("map_stream"):
+		(no as CanvasItem).light_mask = 1 | MASCARA_CHAO
+	# sombra oval embaixo de arvores e objetos altos
+	for no in mundo.find_children("*", "Node2D", true, false):
+		if not (no is Sprite2D or no is AnimatedSprite2D) or no.is_in_group("map_stream") or no.has_meta("sombra_oval"):
+			continue
+		var n2 := no as Node2D
+		if n2.z_index <= -100 or n2.get_parent() != mundo:
+			continue
+		var tex: Texture2D = (no as Sprite2D).texture if no is Sprite2D else null
+		if no is AnimatedSprite2D:
+			var a := no as AnimatedSprite2D
+			tex = a.sprite_frames.get_frame_texture(a.animation, 0) if a.sprite_frames != null else null
+		if tex == null or SEM_SOMBRA.has(tex.resource_path.get_file()) or tex.get_height() < 100:
+			continue
+		var centrado: bool = no.centered
+		var off: Vector2 = no.offset
+		var largura := tex.get_width() * 0.62
+		var base_x := (0.0 if centrado else off.x + tex.get_width() * 0.5)
+		var base_y := (tex.get_height() * 0.5 + off.y if centrado else 0.0) - 4.0
+		_pendurar_sombra(n2, Vector2(base_x, base_y), largura, 0.55)
+	# NPCs
+	for npc in get_tree().get_nodes_in_group("npcs"):
+		_sombra_oval(npc)
+	# sombras das luzes (so na qualidade Alta): paredes das casas e troncos
+	var velho := mundo.get_node_or_null("Oclusores")
+	if velho != null:
+		velho.free()
+	if qualidade == Qualidade.ALTA:
+		var raiz := Node2D.new()
+		raiz.name = "Oclusores"
+		mundo.add_child(raiz)
+		for o in main.get("solid_obstacles"):
+			var pts := PackedVector2Array()
+			if o["type"] == "rect":
+				var r: Rect2 = o["rect"]
+				if r.size.x > 1500.0 or r.size.y > 1500.0:
+					continue  # bordas do mapa
+				pts = PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+			else:
+				var c: Vector2 = o["center"]
+				var raio: float = o["radius"]
+				for i in 8:
+					pts.append(c + Vector2.RIGHT.rotated(TAU * i / 8.0) * raio)
+			var pol := OccluderPolygon2D.new()
+			pol.polygon = pts
+			pol.cull_mode = OccluderPolygon2D.CULL_DISABLED
+			var occ := LightOccluder2D.new()
+			occ.occluder = pol
+			occ.occluder_light_mask = MASCARA_CHAO
+			raiz.add_child(occ)
+
+## Sombra oval nos pes de um personagem (calcula pelos pixels visiveis do sprite).
+func _sombra_oval(no: Node) -> void:
+	if no == null or no.has_meta("sombra_oval"):
+		return
+	for filho in no.get_children():
+		if filho is Sprite2D and (filho as Sprite2D).texture == _tex_sombra:
+			no.set_meta("sombra_oval", true)  # ja tem sombra (jogador/inimigos)
+			return
+	var spr := no.get_node_or_null("Sprite2D") as Sprite2D
+	if spr == null or spr.texture == null:
+		return
+	var img := spr.texture.get_image()
+	var usado := Rect2(Vector2.ZERO, spr.texture.get_size())
+	if img != null:
+		usado = Rect2(img.get_used_rect())
+	var tam := spr.texture.get_size()
+	var topo_esq := (-tam * 0.5 if spr.centered else Vector2.ZERO) + spr.offset
+	var pe := Vector2(usado.position.x + usado.size.x * 0.5, usado.end.y) + topo_esq
+	var pe_local := spr.position + pe * spr.scale
+	_pendurar_sombra(no as Node2D, pe_local + Vector2(0, -2), usado.size.x * absf(spr.scale.x) * 0.55, 0.5)
+
+func _pendurar_sombra(no: Node2D, pos: Vector2, largura: float, alfa: float) -> void:
+	no.set_meta("sombra_oval", true)
+	var s := Sprite2D.new()
+	s.name = "SombraOval"
+	s.texture = _tex_sombra
+	s.position = pos
+	var esc := largura / float(_tex_sombra.get_width())
+	s.scale = Vector2(esc, esc * 0.9)
+	s.modulate = Color(1, 1, 1, alfa)
+	s.show_behind_parent = true
+	s.z_index = -1
+	no.add_child(s)
+
 func _nova_luz(raio: float, cor: Color) -> PointLight2D:
 	var l := PointLight2D.new()
 	l.texture = _tex_luz
@@ -147,6 +262,10 @@ func _nova_luz(raio: float, cor: Color) -> PointLight2D:
 	l.color = cor
 	l.energy = 0.0
 	l.enabled = false
+	l.shadow_item_cull_mask = MASCARA_CHAO
+	l.shadow_filter = Light2D.SHADOW_FILTER_PCF5
+	l.shadow_filter_smooth = 3.0
+	l.shadow_color = Color(0, 0, 0, 0.7)
 	return l
 
 func _process(delta: float) -> void:
@@ -166,6 +285,7 @@ func _atualizar(forcar: bool) -> void:
 		var ativa: bool = ligado and (casas or d["tipo"] != "casa")
 		if l.enabled != ativa or forcar:
 			l.enabled = ativa
+			l.shadow_enabled = qualidade == Qualidade.ALTA and l.has_meta("faz_sombra")
 		if ativa:
 			var f := 1.0
 			if d["tremula"]:
@@ -180,7 +300,10 @@ func _atualizar(forcar: bool) -> void:
 		b.visible = ligado
 		if ligado:
 			b.modulate.a = k * (0.92 + 0.08 * sin(_t * 7.0 + float(i)))
+	_mat_agua.set_shader_parameter("brilho", 1.0 - k * 0.85)
+	_mat_agua.set_shader_parameter("ondas", 0.5 if qualidade == Qualidade.BAIXA else 1.0)
 	if _lanterna != null and is_instance_valid(_lanterna):
+		_lanterna.shadow_enabled = qualidade == Qualidade.ALTA
 		_lanterna.enabled = ligado
 		_lanterna.energy = lanterna_energia * k
 
