@@ -27,7 +27,7 @@ const LUZES_TEXTURA := {
 const TIPOS := {
 	"janela": [0.0, Color(1.0, 0.78, 0.42), 0.0, false, 74.0],
 	"lampiao": [170.0, Color(1.0, 0.8, 0.45), 0.85, true, 90.0],
-	"tocha": [240.0, Color(1.0, 0.66, 0.32), 1.0, true, 70.0],
+	"tocha": [290.0, Color(1.0, 0.66, 0.32), 1.3, true, 70.0],
 	"forja": [300.0, Color(1.0, 0.5, 0.2), 1.1, true, 200.0],
 }
 
@@ -140,7 +140,6 @@ func _luzes_do_objeto(no: Node2D) -> void:
 		else:
 			var l := _nova_luz(float(dados[0]) / escala, dados[1])
 			l.position = local
-			l.set_meta("faz_sombra", true)
 			no.add_child(l)
 			_luzes.append({"no": l, "energia": float(dados[2]), "tremula": bool(dados[3]), "fase": randf() * 10.0, "tipo": tipo})
 	if not janelas.is_empty():
@@ -193,7 +192,8 @@ func _sombras_e_agua(main: Node, mundo: Node) -> void:
 	# NPCs
 	for npc in get_tree().get_nodes_in_group("npcs"):
 		_sombra_oval(npc)
-	# sombras das luzes (so na qualidade Alta): paredes das casas e troncos
+	# sombras da lanterna (so na qualidade Alta): paredes das casas, troncos e objetos.
+	# Tochas e lampioes nao fazem sombra: a propria base deles apagaria o chao da frente.
 	var velho := mundo.get_node_or_null("Oclusores")
 	if velho != null:
 		velho.free()
