@@ -34,6 +34,7 @@ var _mat_chao: ShaderMaterial
 var _mat_topo: ShaderMaterial
 var _mat_neblina: ShaderMaterial
 var _main: Node
+var _ambiente: AmbienteEfeitos
 var _peso := {"chuva": 0.0, "neve": 0.0, "neblina": 0.0, "escuro": 0.0}  # valores suavizados
 var _relampago := 0.0
 var _prox_relampago := 4.0
@@ -92,6 +93,10 @@ func anexar(main: Node) -> void:
 	_neblina.material = _mat_neblina
 	_neblina.visible = false
 	_raiz.add_child(_neblina)
+	_ambiente = AmbienteEfeitos.new()
+	_ambiente.name = "Ambiente"
+	_raiz.add_child(_ambiente)
+	_ambiente.criar(_tex_ruido)
 	_configurar_chuva()
 	_configurar_neve()
 	_ajustar_quantidades()
@@ -209,7 +214,7 @@ func _seguir_camera() -> void:
 	# chuva: nasce acima da tela e cai inclinada
 	var c: float = _peso["chuva"]
 	_chuva.emitting = c > 0.05
-	_respingos.emitting = c > 0.25
+	_respingos.emitting = c > 0.25 and not baixa
 	_chuva.amount_ratio = clampf(c, 0.0, 1.0)
 	_respingos.amount_ratio = clampf(c, 0.0, 1.0)
 	_chuva.position = Vector2(-vista.x * 0.12, -vista.y * 0.5 - 80.0)
@@ -221,6 +226,8 @@ func _seguir_camera() -> void:
 	_neve.emitting = n > 0.05
 	_neve.amount_ratio = clampf(n, 0.0, 1.0)
 	(_neve.process_material as ParticleProcessMaterial).emission_box_extents = Vector3(vista.x * 0.6 + 80.0, vista.y * 0.6 + 80.0, 0.0)
+	var nublado := (0.35 * intensidade if estado == Estado.NUBLADO else 0.0) + (1.0 if estado == Estado.TEMPESTADE else 0.0)
+	_ambiente.atualizar(vista, mapa_atual, c, n, _peso["neblina"], nublado, fechado())
 	# neblina
 	var d: float = _peso["neblina"]
 	_neblina.visible = d > 0.01 and not baixa
@@ -234,7 +241,7 @@ func _ajustar_quantidades() -> void:
 		return
 	var q: int = Atmosfera.qualidade
 	_chuva.amount = [180, 420, 700][q]
-	_respingos.amount = [0, 50, 90][q]
+	_respingos.amount = [1, 50, 90][q]
 	_neve.amount = [150, 320, 520][q]
 
 func _particulas(tex: Texture2D, vida: float) -> GPUParticles2D:
