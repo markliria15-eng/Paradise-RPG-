@@ -387,6 +387,23 @@ Legado ou possivelmente nao usado:
  - 2026-11-24 (7): Arco do arqueiro redesenhado na pose do corpo de roupa de baixo (antes vinha da pose do pack e ficava longe da mao). Folhas novas do ChatGPT (`arco3_<folha>.png`: parado, caminhada, dano, ataque, morte) feitas sobre o corpo instalado (ja espelhado); `camadas.py` aceita `PELE=<pasta>` e grava em `equip_out/arqueiro/cam_arma2`; `instalar.py` usa essa arma no lugar da antiga (`USAR_ARMA2`), fecha o buraco da mao no arco com `ponte_arco.py` (grossura do proprio arco) e, fora de ataque/morte, leva o arco ate a mao do corpo (`leva_ate_mao`, max 14 px, move arco+corda, nao a aljava). `arco_mao.py` guarda os helpers (mapa de partes espelhado, maos).
  - 2026-11-29: Caminhada com troca de pernas (`tools/equip_visual/andar_pernas.py`: frente/costas espelham so as pernas nos quadros 3 e 4; de lado a perna de longe fica mais escura e troca a cada passo). Ataque em quadros de 256 px (`ataque_256.py`; o ProceduralAnimator trata 256 como 192). Arco do arqueiro desenhado por codigo e encaixado na mao de cada quadro pelo mapa de partes (`arco_proc.py`; aljava com um desenho limpo por direcao). `fechar_buracos.py` preenche a pele apagada que a peca nao cobria (linha clara em volta das maos e furos na capa). Maga de Fogo agora vira de lado/costas (`_class_sprite_prefix` devolve `maga_de_fogo`). Teste 49/49.
 
+ - 2026-12-07: Sistema sistemico, Bloco 1 (pedido do Mark: "uma coisa influencia a outra", estilo Dwarf Fortress/Zelda BotW). As ideias e as 138 regras em 3 blocos vieram do ChatGPT (`docs/sistemico/design_chatgpt.md`). A revisao e o estado estao em `docs/sistemico/PLANO.md`.
+   - Autoload novo `Sistemico` (`scripts/sistemico/`, 4 Hz, so no cliente). Numeros em `data/sistemico/regras.json`, fora do manifesto de patches.
+   - Mapa de materiais por mapa em `assets/sistemico/`, gerado por `tools/sistemico/gerar_materiais.py`. So Eldoria e Floresta; mapa sem arquivo fica com o sistema desligado.
+   - O que faz: estados (molhado, em chamas, envenenado, resfriado, congelado, atordoado, enlameado, aquecido, eletrificado) e superficies (poca, lama, veneno, gelo, fogo que espalha na grama seca, grama queimada, agua eletrificada).
+   - Chuva molha, apaga fogo e faz pocas e lama. O relampago da tempestade cai perto do heroi.
+   - Ganchos: `_player_attack`/`_player_area_attack` (elemento por habilidade), `enemy.gd` (foge para a agua quando em chamas, evita fogo, lentidao/gelo), `player.gd` (`Sistemico.mover`), `clima.gd` (sinal `relampago_caiu`).
+   - Teste automatico 54/54 (5 checagens novas).
+   - Online nao confirmado: os outros jogadores nao veem estados nem fogo. Windows/Android **nao confirmado**.
+ - 2026-12-08: Sistema sistemico, Bloco 2 (parte), em `docs/sistemico/PLANO.md`.
+   - Vento no `Clima`.
+   - Patas sujas e rastros; oleo; fumaca/sufocado; cinzas e fuligem; vapor; sangue; calor de tochas.
+   - Barris de Eldoria viram com a tecla interagir e derramam vinho/agua/oleo (`data/sistemico/mundo.json`); barril de oleo estoura com fogo.
+   - Animais com IA de utilidade (`scripts/sistemico/animal.gd`, `class_name AnimalSistemico`): 2 gatos e 3 galinhas em Eldoria, com sede, sono, beber, lamber patas e dose por massa do corpo.
+   - Estados novos: embriagado, sonolento, adormecido, assustado, oleoso, sufocado, fuligem.
+   - Arte do ChatGPT em `assets/sprites/animais/` e `assets/sprites/sistemico/barril_virado.png`.
+   - `main._interact` chama `Sistemico.interagir` antes da coleta.
+   - Teste automatico 56/56. Windows/Android **nao confirmado**.
 ## Regra de colisao para objetos de mapa (Mark, 2026-11-17) -- vale para o Pantano e mapas novos
 Cada objeto do kit vem com "porte" de colisao, pedido ao ChatGPT junto com a arte:
 - baixo (pedrinha, raiz, mato rasteiro): sem colisao, o heroi passa por cima (desenhado por cima);

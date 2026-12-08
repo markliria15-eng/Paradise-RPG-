@@ -1,0 +1,184 @@
+{
+  "versao": 2,
+  "_nota": "Numeros do Bloco 1 do sistema sistemico. Ideias: docs/sistemico/design_chatgpt.md; revisao e o que foi feito: docs/sistemico/PLANO.md. Nao esta no manifesto de patches: mudar aqui exige build do cliente.",
+  "celula_px": 32,
+  "tick_s": 0.25,
+  "raio_simulacao_px": 1100,
+  "estados": {
+    "molhado": {
+      "duracao": 15.0
+    },
+    "em_chamas": {
+      "duracao": 6.0,
+      "dano_pct_s": 0.01
+    },
+    "envenenado": {
+      "duracao": 12.0,
+      "dano_pct_s": 0.006
+    },
+    "resfriado": {
+      "duracao": 6.0,
+      "lentidao": 0.25
+    },
+    "congelado": {
+      "duracao": 2.0
+    },
+    "atordoado": {
+      "duracao": 1.5
+    },
+    "enlameado": {
+      "duracao": 10.0,
+      "lentidao": 0.2
+    },
+    "aquecido": {
+      "duracao": 10.0
+    },
+    "eletrificado": {
+      "duracao": 3.0,
+      "dano_pct_s": 0.005
+    },
+    "oleoso": {
+      "duracao": 20.0
+    },
+    "sufocado": {
+      "duracao": 2.0,
+      "dano_pct_s": 0.01,
+      "lentidao": 0.2
+    },
+    "fuligem": {
+      "duracao": 30.0
+    },
+    "embriagado": {
+      "duracao": 45.0,
+      "lentidao": 0.15
+    },
+    "sonolento": {
+      "duracao": 30.0
+    },
+    "adormecido": {
+      "duracao": 20.0
+    },
+    "assustado": {
+      "duracao": 8.0
+    }
+  },
+  "lentidao_maxima": 0.5,
+  "resistencia_imobilizar_s": 4.0,
+  "superficies": {
+    "agua": {
+      "duracao": 40.0
+    },
+    "veneno": {
+      "duracao": 25.0
+    },
+    "gelo": {
+      "duracao": 20.0
+    },
+    "fogo": {
+      "duracao": 8.0
+    },
+    "lama": {
+      "duracao": 45.0
+    },
+    "queimado": {
+      "duracao": 90.0
+    },
+    "eletrico": {
+      "duracao": 3.0
+    },
+    "oleo": {
+      "duracao": 60.0
+    },
+    "vinho": {
+      "duracao": 60.0
+    },
+    "sangue": {
+      "duracao": 45.0
+    },
+    "rastro": {
+      "duracao": 15.0
+    },
+    "cinzas": {
+      "duracao": 90.0
+    }
+  },
+  "limites": {
+    "celulas_fogo": 24,
+    "celulas_temporarias": 160,
+    "celulas_eletricas_por_raio": 6
+  },
+  "fogo": {
+    "propagar_a_cada_s": 2.0,
+    "chance_propagar": 0.35,
+    "celulas_por_magia": 6,
+    "chuva_apaga_em_s": 3.0,
+    "aquece_apos_s": 3.0
+  },
+  "chuva": {
+    "molha_apos_s": 5.0,
+    "grama_molhada_depois_s": 120.0,
+    "pocas_por_segundo": 1.6,
+    "raio_pocas_celulas": 14
+  },
+  "gelo_no_chao": {
+    "aderencia": 2.5
+  },
+  "fuga_para_agua_celulas": 8,
+  "relampago": {
+    "chance_cair_perto": 0.35,
+    "raio_celulas": 10,
+    "dano_pct": 0.08
+  },
+  "multiplicadores": {
+    "molhado_raio": 2.0,
+    "molhado_fogo": 0.5
+  },
+  "elemento_da_habilidade": {
+    "fireball": "fogo",
+    "burning_fireball": "fogo",
+    "fire_hurricane": "fogo",
+    "blue_meteor": "gelo",
+    "stun_shot": "raio",
+    "arcane_blast": "raio",
+    "death_area": "veneno"
+  },
+  "vento": {
+    "propagacao_a_favor": 1.5,
+    "seca_molhado_extra": 1.0,
+    "fumaca_deriva_min": 0.2
+  },
+  "fumaca": {
+    "duracao": 8.0,
+    "solta_a_cada_s": 1.0,
+    "sufoca_apos_s": 3.0,
+    "max_celulas": 80
+  },
+  "rastro": {
+    "capacidade_pes": 20.0,
+    "ao_pisar": 5.0,
+    "a_cada_celulas": 2,
+    "max_rastros": 60
+  },
+  "sangue": {
+    "vida_abaixo": 0.4,
+    "chance_por_celula": 0.35
+  },
+  "calor": {
+    "raio_px": 70.0
+  },
+  "oleo": {
+    "espalha_fogo_a_cada_s": 0.5,
+    "chamas_x": 1.5
+  },
+  "_liquidos": "superficies que grudam nos pes e deixam rastro: agua, lama, veneno, oleo, vinho, sangue",
+  "ingestao": {
+    "alcool_dose": 10.0,
+    "veneno_dose": 5.0,
+    "alcool_some_por_s": 0.15
+  },
+  "barril": {
+    "volta_em_s": 120.0,
+    "derrame_lado": 2,
+    "oleo_explode_lado": 3
+  }
+}

@@ -16,6 +16,7 @@ func _ready() -> void:
 	quest_system.load_quests()
 	DayNightCycle.anexar(self)  # cor do mundo pelo horario (Fase Atmosfera)
 	Clima.anexar(self)  # chuva, neve e neblina
+	Sistemico.anexar(self)  # estados, pocas, fogo na grama, gelo, choque (docs/sistemico/PLANO.md)
 	_load_hud_layout()
 	_build_ui()
 	_setup_mmo_integration()
@@ -1447,6 +1448,7 @@ func _load_map(map_id: String, spawn_position: Vector2 = Vector2.ZERO) -> void:
 	DayNightCycle.entrar_mapa(resolved_map_id)
 	Atmosfera.preparar_mapa(self)  # luzes das casas/tochas e lanterna do jogador
 	Clima.entrar_mapa(resolved_map_id)
+	Sistemico.entrar_mapa(resolved_map_id)
 	_flash(str(map_data.get("name", resolved_map_id)))
 
 func _consume_launcher_auto_start_offline() -> bool:
@@ -1651,6 +1653,9 @@ func _interact() -> void:
 	# pet pedindo algo e perto do heroi: E/OK atende o pet
 	if selected_npc == null and not pet_need.is_empty() and player != null and pet_pos.distance_to(player.global_position) < 220.0:
 		_interact_with_pet()
+		return
+	# perto de um barril do sistemico (sem NPC): vira o barril e derrama
+	if selected_npc == null and player != null and Sistemico.interagir(player.global_position):
 		return
 	# perto de minerio/arvore/erva/bancada (e sem NPC): coleta ou abre a bancada
 	if selected_npc == null and profissoes != null and profissoes.interagir():

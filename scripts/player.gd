@@ -236,7 +236,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_directional_sprite(input, delta)
 	_atualizar_degrau(delta)
-	velocity = input * velocidade_movimento * (1.0 + move_speed_pct + agility_move_bonus) * terrain_speed
+	# Sistemico: lentidao de resfriado/enlameado e escorregao no gelo
+	velocity = Sistemico.mover(self, velocity, input * velocidade_movimento * (1.0 + move_speed_pct + agility_move_bonus) * terrain_speed, delta)
 	if slow_timer > 0.0:
 		slow_timer -= delta
 		velocity *= 1.0 - slow_pct

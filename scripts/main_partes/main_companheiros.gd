@@ -623,14 +623,22 @@ func _player_attack(power: float, radius: float, skill_id: String) -> void:
 	if skill_id in ["fireball", "arcane_blast", "blue_meteor", "burning_fireball", "fire_hurricane"]:
 		attack_value += player.ataque_magico
 	var damage := CombatSystem.physical_damage(attack_value, enemy.defesa, multiplier, player.physical_damage_pct)
+	# sistemico: molhado + raio = x2 e choque, molhado + fogo = x0.5, gelo congela quem esta molhado...
+	var elemento := Sistemico.elemento_da_habilidade(skill_id)
+	var alvo_pos := enemy.global_position
+	var reacao_el := Sistemico.golpe_elemental(enemy, elemento)
+	damage = maxi(1, int(round(float(damage) * float(reacao_el["mult"]))))
 	enemy.receive_damage(damage)
 	CombatJuice.on_enemy_hit(self, player_camera, enemy, player.global_position, enemy.vida <= 0, skill_id != "basic_attack")
 	if crit:
 		_spawn_floating_text(enemy.global_position + Vector2(0, -44), "-%d!" % damage, Color("#ffd23f"), true)
 	else:
 		_spawn_floating_text(enemy.global_position + Vector2(0, -34), "-%d" % damage, Color("#ffffff") if skill_id == "basic_attack" else Color("#ff9d4a"), skill_id != "basic_attack")
+	if not str(reacao_el["texto"]).is_empty():
+		_spawn_floating_text(alvo_pos + Vector2(0, -72), str(reacao_el["texto"]), Color("#9fe8ff"), true)
+	Sistemico.elemento_no_chao(alvo_pos, 40.0, elemento)
 	var skill_data := _skill_data(skill_id)
-	if skill_id == "burning_fireball":
+	if skill_id == "burning_fireball" and not bool(reacao_el["apagou"]):
 		enemy.apply_burn(int(skill_data.get("burn_damage", 4)), float(skill_data.get("burn_duration", 4.0)))
 		_spawn_floating_text(enemy.global_position + Vector2(0, -52), "queimando", Color("#ff9a38"))
 	if skill_id == "stun_shot":
@@ -671,6 +679,10 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 			if skill_id in ["arcane_blast", "fire_hurricane"]:
 				attack_value += player.ataque_magico
 			var damage := CombatSystem.physical_damage(attack_value, enemy.defesa, power * player.damage_multiplier_for(skill_id), player.physical_damage_pct)
+			var reacao_el := Sistemico.golpe_elemental(enemy, Sistemico.elemento_da_habilidade(skill_id))
+			damage = maxi(1, int(round(float(damage) * float(reacao_el["mult"]))))
+			if not str(reacao_el["texto"]).is_empty():
+				_spawn_floating_text(enemy.global_position + Vector2(0, -72), str(reacao_el["texto"]), Color("#9fe8ff"), true)
 			enemy.receive_damage(damage)
 			CombatJuice.on_enemy_hit(self, player_camera, enemy, center, enemy.vida <= 0, false, true)
 			_spawn_floating_text(enemy.global_position + Vector2(0, -34), "-%d" % damage, Color("#ff4c4c"))
@@ -678,6 +690,8 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 			if pet_allowed_target == null:
 				pet_allowed_target = enemy
 			hits += 1
+	var elemento_area := Sistemico.elemento_da_habilidade(skill_id)
+	Sistemico.elemento_no_chao(center, radius * (0.6 if elemento_area == "veneno" else 1.0), elemento_area)
 	if skill_id == "fire_hurricane":
 		_start_area_dot(center, radius, skill_id, power, 3.0, 0.75)
 	elif skill_id == "arrow_rain":

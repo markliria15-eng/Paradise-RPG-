@@ -5,6 +5,7 @@ extends Node
 ## clima da cidade do jogador (descoberta pelo servidor).
 
 signal clima_mudou(estado: int, intensidade: float)
+signal relampago_caiu  # o sistema sistemico decide se o raio cai perto do heroi
 
 enum Estado { LIMPO, NUBLADO, CHUVA, TEMPESTADE, NEVE, NEBLINA }
 const NOMES := ["Limpo", "Nublado", "Chuva", "Tempestade", "Neve", "Neblina"]
@@ -39,6 +40,14 @@ var _peso := {"chuva": 0.0, "neve": 0.0, "neblina": 0.0, "escuro": 0.0}  # valor
 var _relampago := 0.0
 var _prox_relampago := 4.0
 var _tex_ruido: NoiseTexture2D
+## Vento (sistema sistemico, Bloco 2): direcao normalizada e forca 0..1. Muda devagar;
+## tempestade venta forte, neblina quase parada. Espalha fogo e fumaca, seca quem esta molhado.
+const VENTO_FAIXA := [[0.05, 0.35], [0.15, 0.5], [0.25, 0.6], [0.65, 1.0], [0.15, 0.45], [0.0, 0.12]]
+var vento_dir := Vector2(1, 0)
+var vento_forca := 0.2
+var _vento_alvo_dir := Vector2(1, 0)
+var _vento_alvo_forca := 0.2
+var _vento_troca := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -65,7 +74,32 @@ func definir(novo: int, forca: float = 0.7) -> void:
 	estado = clampi(novo, 0, Estado.size() - 1)
 	intensidade = clampf(forca, 0.0, 1.0)
 	_prox_relampago = randf_range(2.0, 6.0)
+	_vento_troca = 0.0  # clima novo, vento novo
 	clima_mudou.emit(estado, intensidade)
+
+func vento() -> Vector2:
+	return Vector2.ZERO if fechado() else vento_dir * vento_forca
+
+func vento_forte() -> bool:
+	return vento_forca >= 0.6 and not fechado()
+
+## Para testes e demonstracoes: fixa o vento na hora.
+func definir_vento(direcao: Vector2, forca: float) -> void:
+	vento_dir = direcao.normalized() if direcao != Vector2.ZERO else Vector2(1, 0)
+	_vento_alvo_dir = vento_dir
+	vento_forca = clampf(forca, 0.0, 1.0)
+	_vento_alvo_forca = vento_forca
+	_vento_troca = randf_range(40.0, 70.0)
+
+func _atualizar_vento(delta: float) -> void:
+	_vento_troca -= delta
+	if _vento_troca <= 0.0:
+		_vento_troca = randf_range(25.0, 60.0)
+		var faixa: Array = VENTO_FAIXA[estado]
+		_vento_alvo_forca = randf_range(float(faixa[0]), float(faixa[1]))
+		_vento_alvo_dir = _vento_alvo_dir.rotated(randf_range(-PI / 3.0, PI / 3.0)).normalized()
+	vento_dir = vento_dir.slerp(_vento_alvo_dir, clampf(delta * 0.1, 0.0, 1.0)).normalized()
+	vento_forca = move_toward(vento_forca, _vento_alvo_forca, delta * 0.05)
 
 func proximo() -> void:
 	definir((estado + 1) % Estado.size(), intensidade)
@@ -143,6 +177,7 @@ func fechado() -> bool:
 	return MAPAS_FECHADOS.has(mapa_atual)
 
 func _process(delta: float) -> void:
+	_atualizar_vento(delta)
 	if _raiz == null or not is_instance_valid(_raiz):
 		return
 	var forte := intensidade
@@ -197,6 +232,7 @@ func _process(delta: float) -> void:
 		_prox_relampago -= delta
 		if _prox_relampago <= 0.0:
 			_relampago = 1.0
+			relampago_caiu.emit()
 			_prox_relampago = randf_range(4.0, 11.0)
 	if absf(_peso["escuro"] - escuro_antes) > 0.0001 or _relampago > 0.0 or relampago_antes > 0.0:
 		DayNightCycle.atualizar_cor()

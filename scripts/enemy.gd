@@ -267,6 +267,19 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector2.ZERO
 		_update_visual_animation(delta)
 		return
+	# sistemico: em chamas e com agua perto, corre para a agua (chefe nao foge)
+	var fuga := Vector2.INF if boss else Sistemico.destino_de_fuga(self)
+	if fuga != Vector2.INF:
+		_golpe_timer = 0.0
+		var antes_fuga := global_position
+		velocity = Sistemico.mover(self, velocity, global_position.direction_to(fuga) * speed * 1.3 * slow_multiplier, delta)
+		move_and_slide()
+		if obstacle_checker.is_valid() and bool(obstacle_checker.call(global_position)):
+			global_position = antes_fuga
+			velocity = Vector2.ZERO
+		_update_visual_animation(delta)
+		z_index = clampi(int(global_position.y), -1024, 1024)
+		return
 	if boss and _update_boss(delta):
 		if visual_attack_timer > 0.0:
 			_update_visual_animation(delta)
@@ -276,7 +289,10 @@ func _physics_process(delta: float) -> void:
 	label.visible = true
 	health_bar.visible = true
 	if distance < 320 and distance > 34.0 * body_reach:
-		velocity = global_position.direction_to(target.global_position) * speed * slow_multiplier
+		var rumo := global_position.direction_to(target.global_position)
+		velocity = Sistemico.mover(self, velocity, rumo * speed * slow_multiplier, delta)
+		if Sistemico.fogo_na_frente(self, rumo):
+			velocity = Vector2.ZERO  # nao entra no fogo; espera ele apagar
 		var previous_position := global_position
 		move_and_slide()
 		if obstacle_checker.is_valid() and bool(obstacle_checker.call(global_position)):

@@ -1,0 +1,18 @@
+{
+  "_nota": "Bloco 2 do sistemico: animais e barris por mapa. Barril = um barril que ja existe no kit do mapa (posicao igual a do kit); conteudo: agua, oleo ou vinho.",
+  "city_eldoria": {
+    "animais": [
+      {"tipo": "gato", "pos": [3420, 3060]},
+      {"tipo": "gato", "pos": [4380, 3700]},
+      {"tipo": "galinha", "pos": [2900, 3640]},
+      {"tipo": "galinha", "pos": [3060, 3660]},
+      {"tipo": "galinha", "pos": [2980, 3720]}
+    ],
+    "barris": [
+      {"pos": [4430, 3800], "conteudo": "vinho"},
+      {"pos": [4500, 3830], "conteudo": "agua"},
+      {"pos": [5720, 1520], "conteudo": "oleo"},
+      {"pos": [5790, 1560], "conteudo": "vinho"}
+    ]
+  }
+}

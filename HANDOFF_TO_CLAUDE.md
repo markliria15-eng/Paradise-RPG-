@@ -35,7 +35,7 @@ RPG 2D top-down em Godot 4 com modo offline jogavel e estrutura MMO parcial. O b
 
 - Cena inicial: `client/scenes/mmo_launcher.tscn`.
 - Cena principal: `scenes/main.tscn`.
-- Autoloads: `MMOClient`, `PatchClient`, `ThemeManager`, `AudioManager`.
+- Autoloads: `MMOClient`, `PatchClient`, `ThemeManager`, `AudioManager`, `DayNightCycle`, `Atmosfera`, `Clima`, `Sistemico` (sistema sistemico, Bloco 1 em 2026-12-07: `docs/sistemico/PLANO.md`).
 - Launcher oferece registro, login e abertura offline.
 - Gameplay local possui player, inimigos, combate, habilidades, drops, inventario, equipamento, quests, loja, save, HUD, minimapa, chat e companions.
 - Save local: `user://arcadia_realms_save.json`.

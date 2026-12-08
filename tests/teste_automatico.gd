@@ -416,6 +416,10 @@ func _testar_jogo() -> void:
 	_checar(pet != null and is_instance_valid(pet) and (pet as Node2D).is_visible_in_tree(), "pet aparece seguindo o heroi (equipado: %s)" % str(main.call("_current_equipped_pet_code")))
 	_coletar_erros("pet")
 
+	# --- sistemico (Bloco 1): agua + raio, fogo na grama e agua apagando, gelo no lago ---
+	_testar_sistemico(player)
+	_coletar_erros("sistemico")
+
 	# --- joystick de toque: toque de verdade (viewport.push_input), arrasta, anda e solta ---
 	var joy_centro: Vector2 = main.get("touch_move_center")
 	var joy_inicio: Vector2 = player.global_position
@@ -619,6 +623,70 @@ func _testar_jogo() -> void:
 		_checar(abriu and fechou, "toque no MENU: abre (%s) e fecha (%s) com um toque cada" % [_sim(abriu), _sim(fechou)])
 		_coletar_erros("toque")
 
+
+func _testar_sistemico(player: Node2D) -> void:
+	var sis: Node = get_node("/root/Sistemico")
+	if not _checar(bool(sis.get("ativo")), "sistemico ligado na Floresta (mapa de materiais carregado)"):
+		return
+	var alvo: Node2D = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and not e.is_in_group("bosses"):
+			alvo = e
+			break
+	if alvo != null:
+		sis.call("aplicar", alvo, "molhado")
+		var r: Dictionary = sis.call("golpe_elemental", alvo, "raio")
+		_checar(float(r["mult"]) == 2.0 and bool(sis.call("tem", alvo, "atordoado")), "sistemico: molhado + raio = dano x2 e atordoa")
+		sis.call("aplicar", alvo, "molhado")
+		sis.call("golpe_elemental", alvo, "gelo")
+		_checar(bool(sis.call("tem", alvo, "congelado")) and not bool(sis.call("tem", alvo, "molhado")), "sistemico: molhado + gelo = congela")
+	# fogo pega na grama seca e a agua apaga
+	sis.set("grama_molhada", 0.0)
+	var c0: Vector2i = sis.call("cel", player.global_position)
+	var grama := Vector2.INF
+	for r in range(2, 30):
+		for dx in range(-r, r + 1):
+			var c := c0 + Vector2i(dx, r)
+			if int(sis.call("material", c)) == 2 and str(sis.call("tipo_em", c)).is_empty():
+				grama = sis.call("centro", c)
+				break
+		if grama != Vector2.INF:
+			break
+	var chovendo := int(Clima.estado) in [Clima.Estado.CHUVA, Clima.Estado.TEMPESTADE]
+	if grama != Vector2.INF and not chovendo:
+		sis.call("elemento_no_chao", grama, 40.0, "fogo", "")
+		var acesas := int(sis.call("_contar", "fogo"))
+		sis.call("elemento_no_chao", grama, 80.0, "agua", "")
+		var depois := int(sis.call("_contar", "fogo"))
+		_checar(acesas > 0 and depois == 0, "sistemico: fogo pega na grama seca (%d celulas) e a agua apaga" % acesas)
+	# lago congela
+	var lago := Vector2(900, 4040)  # meio do lago da Floresta (forest_kit.json: lake rect)
+	sis.call("elemento_no_chao", lago, 40.0, "gelo", "")
+	_checar(str(sis.call("tipo_em", sis.call("cel", lago))) == "gelo", "sistemico: gelo congela o lago")
+	# Bloco 2: dose depende do tamanho do corpo; oleo leva o fogo
+	var gato := AnimalSistemico.new()
+	gato.massa = 0.4
+	var humano := AnimalSistemico.new()
+	humano.massa = 1.0
+	sis.call("ingerir", gato, "vinho", 5.0)
+	sis.call("ingerir", humano, "vinho", 5.0)
+	_checar(bool(sis.call("tem", gato, "embriagado")) and not bool(sis.call("tem", humano, "embriagado")), "sistemico: o mesmo gole de vinho embebeda o gato e nao a pessoa")
+	gato.free()
+	humano.free()
+	if grama != Vector2.INF and not chovendo:
+		var poca := grama + Vector2(0, 96)
+		sis.call("derramar", poca, "oleo", 2)
+		var c_oleo: Vector2i = sis.call("cel", poca)
+		sis.call("_acender", c_oleo)
+		for i in 3:
+			sis.call("_tick_superficies", 0.6, false)
+		var em_fogo := 0
+		for dy in range(-1, 1):
+			for dx in range(-1, 1):
+				if str(sis.call("tipo_em", c_oleo + Vector2i(dx, dy))) == "fogo":
+					em_fogo += 1
+		_checar(em_fogo >= 3, "sistemico: fogo corre pelo oleo derramado (%d de 4 celulas)" % em_fogo)
+	sis.call("entrar_mapa", str(main.get("current_map")))  # limpa o que o teste criou
 
 func _tocar(pos: Vector2) -> void:
 	# o celular manda o toque e, logo atras, o clique de mouse "emulado" no mesmo lugar
