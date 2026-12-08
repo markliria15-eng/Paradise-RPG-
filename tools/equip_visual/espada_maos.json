@@ -1,0 +1,170 @@
+{
+"guerreiro_idle_front": [
+119,
+55
+],
+"guerreiro_idle_front_1": [
+119,
+55
+],
+"guerreiro_idle_front_2": [
+119,
+55
+],
+"guerreiro_idle_front_3": [
+119,
+55
+],
+"guerreiro_idle_front_4": [
+119,
+55
+],
+"guerreiro_idle_back": [
+119,
+133
+],
+"guerreiro_idle_back_1": [
+119,
+133
+],
+"guerreiro_idle_back_2": [
+119,
+133
+],
+"guerreiro_idle_back_3": [
+119,
+133
+],
+"guerreiro_idle_back_4": [
+119,
+133
+],
+"guerreiro_idle_left": [
+122,
+115
+],
+"guerreiro_idle_left_1": [
+122,
+115
+],
+"guerreiro_idle_left_2": [
+122,
+115
+],
+"guerreiro_idle_left_3": [
+122,
+115
+],
+"guerreiro_idle_left_4": [
+122,
+115
+],
+"guerreiro_hurt_front_1": [
+106,
+54
+],
+"guerreiro_hurt_front_2": [
+99,
+33
+],
+"guerreiro_hurt_front_3": [
+106,
+31
+],
+"guerreiro_hurt_front_4": [
+120,
+46
+],
+"guerreiro_death_front_1": [
+127,
+49
+],
+"guerreiro_death_back_1": [
+122,
+122
+],
+"guerreiro_death_left_1": [
+128,
+95
+],
+"guerreiro_hurt_back_1": [
+80,
+140
+],
+"guerreiro_hurt_back_2": [
+90,
+145
+],
+"guerreiro_hurt_back_3": [
+83,
+140
+],
+"guerreiro_hurt_back_4": [
+121,
+131
+],
+"guerreiro_hurt_left_1": [
+88,
+68
+],
+"guerreiro_hurt_left_2": [
+82,
+72
+],
+"guerreiro_hurt_left_3": [
+96,
+74
+],
+"guerreiro_hurt_left_4": [
+119,
+108
+],
+"guerreiro_walk_front_1": [
+115.6,
+55.7
+],
+"guerreiro_walk_front_2": [
+116.3,
+49.7
+],
+"guerreiro_walk_front_3": [
+112.6,
+47.5
+],
+"guerreiro_walk_front_4": [
+122.0,
+48.0
+],
+"guerreiro_walk_back_1": [
+104.2,
+140.1
+],
+"guerreiro_walk_back_2": [
+108.3,
+140.1
+],
+"guerreiro_walk_back_3": [
+105.0,
+139.1
+],
+"guerreiro_walk_back_4": [
+107.3,
+136.6
+],
+"guerreiro_walk_left_1": [
+111.9,
+84.6
+],
+"guerreiro_walk_left_2": [
+113.8,
+81.7
+],
+"guerreiro_walk_left_3": [
+112.0,
+83.6
+],
+"guerreiro_walk_left_4": [
+117.1,
+80.6
+]
+}

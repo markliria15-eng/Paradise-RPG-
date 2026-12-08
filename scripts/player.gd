@@ -1220,6 +1220,13 @@ func _compor_equip(folder: String, arq: String, cab: String, tro: String, per: S
 	_equip_camada(out, folder, per, "pernas", arq)
 	_equip_camada(out, folder, tro, "tronco", arq)
 	_equip_camada(out, folder, cab, "cabeca", arq)
+	if not arma.is_empty():
+		# com arma, a mao aberta do corpo sai: a camada da arma traz a mao fechada em volta do cabo
+		# (tools/equip_visual/mao_na_arma.py)
+		var mao := _equip_img("%s/%s/mao_arma_apaga/%s" % [EQUIP_VISUAL_ROOT, folder, arq])
+		if mao != null and mao.get_size() == out.get_size():
+			var vazio := Image.create_empty(out.get_width(), out.get_height(), false, Image.FORMAT_RGBA8)
+			out.blit_rect_mask(vazio, mao, Rect2i(Vector2i.ZERO, out.get_size()), Vector2i.ZERO)
 	if not escudo.is_empty():
 		_equip_camada(out, folder, "armas/" + escudo, "escudo", arq)
 	if not arma.is_empty():
