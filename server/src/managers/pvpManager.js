@@ -12,6 +12,11 @@ class PvpManager {
     return { ok: true };
   }
 
+  inCombat(player, windowMs = 15000) {
+    const at = this.combatTag.get(player.characterId);
+    return Boolean(at && Date.now() - at < windowMs);
+  }
+
   tagCombat(a, b) {
     const now = Date.now();
     this.combatTag.set(a.characterId, now);

@@ -260,10 +260,15 @@ async function addInventoryItem(characterId, itemId, amount) {
 }
 
 async function removeInventoryItem(characterId, itemId, amount) {
-  const row = await getCharacterInventoryItem(characterId, itemId);
-  if (!row || row.amount < amount) return false;
-  await pool.query("UPDATE inventory SET amount = amount - $3 WHERE character_id = $1 AND item_id = $2", [characterId, itemId, amount]);
-  await pool.query("DELETE FROM inventory WHERE character_id = $1 AND item_id = $2 AND amount <= 0", [characterId, itemId]);
+  // uma conta so (sem "le e depois tira"): dois pedidos ao mesmo tempo nao gastam o mesmo item duas vezes
+  const result = await pool.query(
+    "UPDATE inventory SET amount = amount - $3 WHERE character_id = $1 AND item_id = $2 AND amount >= $3 RETURNING amount",
+    [characterId, itemId, amount]
+  );
+  if (!result.rows[0]) return false;
+  if (Number(result.rows[0].amount) <= 0) {
+    await pool.query("DELETE FROM inventory WHERE character_id = $1 AND item_id = $2 AND amount <= 0", [characterId, itemId]);
+  }
   return true;
 }
 
@@ -477,7 +482,46 @@ async function lastDungeonRunByCharacter(dungeonId, characterId) {
   return result.rows[0] || null;
 }
 
+async function addKill(characterId, enemy) {
+  await pool.query(
+    `INSERT INTO character_kills (character_id, enemy, total) VALUES ($1, $2, 1)
+     ON CONFLICT (character_id, enemy) DO UPDATE SET total = character_kills.total + 1`,
+    [characterId, enemy]
+  );
+}
+
+async function getKills(characterId) {
+  const result = await pool.query("SELECT enemy, total FROM character_kills WHERE character_id = $1", [characterId]);
+  const out = {};
+  for (const r of result.rows) out[r.enemy] = Number(r.total);
+  return out;
+}
+
+async function isQuestDone(characterId, questId) {
+  const result = await pool.query(
+    "SELECT 1 FROM quests WHERE character_id = $1 AND quest_id = $2 AND status = 'done'",
+    [characterId, questId]
+  );
+  return result.rowCount > 0;
+}
+
+// Marca a missao como concluida uma unica vez; devolve false se ja estava
+async function markQuestDone(characterId, questId) {
+  const result = await pool.query(
+    `INSERT INTO quests (character_id, quest_id, status, updated_at) VALUES ($1, $2, 'done', NOW())
+     ON CONFLICT (character_id, quest_id) DO UPDATE SET status = 'done', updated_at = NOW()
+     WHERE quests.status <> 'done'
+     RETURNING id`,
+    [characterId, questId]
+  );
+  return result.rowCount > 0;
+}
+
 module.exports = {
+  addKill,
+  getKills,
+  isQuestDone,
+  markQuestDone,
   getProfessions,
   updateProfession,
   listMarket,

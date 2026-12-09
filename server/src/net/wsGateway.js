@@ -1,7 +1,30 @@
 const WebSocket = require("ws");
 const authService = require("../services/authService");
 const characterRepo = require("../repositories/characterRepository");
+const accountRepo = require("../repositories/accountRepository");
+const config = require("../config");
 const logger = require("../utils/logger");
+
+const LIM = config.antiCheat;
+
+// Balde de fichas por conexao: rajada de LIM.socketBurst pacotes, recarga LIM.socketPerSec por segundo.
+function podeProcessar(socket) {
+  const agora = Date.now();
+  const b = socket.balde || { fichas: LIM.socketBurst, em: agora, descartes: 0, desde: agora };
+  b.fichas = Math.min(LIM.socketBurst, b.fichas + ((agora - b.em) / 1000) * LIM.socketPerSec);
+  b.em = agora;
+  socket.balde = b;
+  if (b.fichas >= 1) {
+    b.fichas -= 1;
+    return true;
+  }
+  if (agora - b.desde > 10000) {
+    b.descartes = 0;
+    b.desde = agora;
+  }
+  b.descartes += 1;
+  return false;
+}
 
 function safeJson(text) {
   try {
@@ -13,9 +36,10 @@ function safeJson(text) {
 
 class WsGateway {
   constructor({ port, server, path = "/ws", worldService }) {
+    // pacote grande demais derruba a conexao (ninguem precisa mandar mais de 16 KB)
     this.wss = server
-      ? new WebSocket.Server({ server, path })
-      : new WebSocket.Server({ port });
+      ? new WebSocket.Server({ server, path, maxPayload: LIM.wsMaxPayload })
+      : new WebSocket.Server({ port, maxPayload: LIM.wsMaxPayload });
     this.world = worldService;
     this.world.attachTransport(this);
   }
@@ -23,11 +47,22 @@ class WsGateway {
   start() {
     this.wss.on("connection", (socket) => {
       socket.isAlive = true;
+      // quem conecta e nao faz login logo e derrubado (nao ocupa vaga)
+      socket.authTimer = setTimeout(() => {
+        if (!socket.authed) socket.terminate();
+      }, LIM.authTimeoutMs);
       socket.on("pong", () => {
         socket.isAlive = true;
       });
 
       socket.on("message", async (raw) => {
+        if (!podeProcessar(socket)) {
+          if (socket.balde.descartes > LIM.socketMaxDrops) {
+            logger.warn("[anti-cheat] conexao derrubada por excesso de pacotes");
+            socket.terminate();
+          }
+          return;
+        }
         const msg = safeJson(String(raw));
         if (!msg || typeof msg.type !== "string") {
           this.send(socket, { type: "error", message: "Pacote invalido." });
@@ -42,6 +77,8 @@ class WsGateway {
       });
 
       socket.on("close", async () => {
+        clearTimeout(socket.authTimer);
+        clearInterval(socket.refreshTimer);
         await this.world.removePlayer(socket);
       });
     });
@@ -77,6 +114,14 @@ class WsGateway {
         return this.world.handlePvpAttack(socket, msg);
       case "boss_attack":
         return this.world.handleBossAttack(socket, msg);
+      case "enemy_kill":
+        return this.world.handleEnemyKill(socket, msg);
+      case "quest_complete":
+        return this.world.handleQuestComplete(socket, msg);
+      case "ghost_start":
+        return this.world.handleGhostStart(socket, msg);
+      case "ghost_revive":
+        return this.world.handleGhostRevive(socket);
       case "trade_request":
         return this._tradeRequest(socket, msg);
       case "trade_accept":
@@ -139,7 +184,19 @@ class WsGateway {
   }
 
   async _auth(socket, msg) {
+    if (socket.authed || socket.authing) throw new Error("Conexao ja autenticada.");
+    socket.authing = true;
+    try {
+      await this._authInner(socket, msg);
+    } finally {
+      socket.authing = false;
+    }
+  }
+
+  async _authInner(socket, msg) {
     const claims = authService.verifyToken(msg.token);
+    // conta banida ou pulseira cancelada (trocou a senha / saiu de todos os aparelhos) nao entra
+    const conta = await authService.contaDoToken(msg.token);
     const characterId = Number(msg.characterId);
     const character = await characterRepo.findById(characterId);
     if (!character) throw new Error("Personagem nao encontrado.");
@@ -150,13 +207,23 @@ class WsGateway {
       accountId: Number(claims.sub),
       character
     });
+    socket.authed = true;
+    clearTimeout(socket.authTimer);
     this.send(socket, { type: "auth_ok", characterId });
+    // pulseira nova (vale 1 dia) agora e a cada 6 h enquanto joga: quem joga muito nao cai
+    const renovar = async () => {
+      const atual = await accountRepo.findById(conta.id).catch(() => null);
+      if (atual && !atual.banned) this.send(socket, { type: "token_refresh", token: authService.signToken(atual).token });
+    };
+    renovar();
+    socket.refreshTimer = setInterval(renovar, config.tokenRefreshMs);
   }
 
   _tradeRequest(socket, msg) {
     const from = this.world.playerManager.getBySocket(socket);
     const to = this.world.playerManager.get(Number(msg.targetCharacterId));
-    if (!from || !to) return;
+    if (!from || !to || from.characterId === to.characterId) return;
+    if (!this._perto(from, to)) return;
     this.world.tradeManager.request(from, to);
     this.send(to.socket, {
       type: "trade_invite",
@@ -170,7 +237,10 @@ class WsGateway {
     const from = this.world.playerManager.get(Number(msg.fromCharacterId));
     if (!to || !from) return;
     if (!this.world.tradeManager.hasRequest(from.characterId, to.characterId)) return;
+    if (!this._perto(from, to)) return;
+    this.world.tradeManager.consumeRequest(from.characterId, to.characterId);
     const trade = this.world.tradeManager.openTrade(from, to);
+    if (!trade) return;
     this.send(from.socket, { type: "trade_opened", trade });
     this.send(to.socket, { type: "trade_opened", trade });
   }
@@ -194,10 +264,19 @@ class WsGateway {
     const other = this.world.playerManager.get(otherId);
     if (other) this.send(other.socket, { type: "trade_confirm_update", trade: status.trade });
     if (status.done) {
-      await this.world.tradeManager.finalize(status.trade);
-      this.send(me.socket, { type: "trade_done", tradeId: status.trade.id });
-      if (other) this.send(other.socket, { type: "trade_done", tradeId: status.trade.id });
+      const fim = await this.world.tradeManager.finalize(status.trade);
+      const pacote = fim.ok
+        ? { type: "trade_done", tradeId: status.trade.id, trade: status.trade }
+        : { type: "trade_failed", tradeId: status.trade.id, reason: fim.reason };
+      this.send(me.socket, pacote);
+      if (other) this.send(other.socket, pacote);
     }
+  }
+
+  // troca so entre jogadores no mesmo mapa e perto um do outro
+  _perto(a, b, raio = 500) {
+    if (!a || !b || a.map !== b.map) return false;
+    return Math.hypot((a.pos.x || 0) - (b.pos.x || 0), (a.pos.y || 0) - (b.pos.y || 0)) <= raio;
   }
 
   async _guildCreate(socket, msg) {
@@ -207,10 +286,11 @@ class WsGateway {
     this.send(socket, { type: "guild_created", guild });
   }
 
-  _guildInvite(socket, msg) {
+  async _guildInvite(socket, msg) {
     const inviter = this.world.playerManager.getBySocket(socket);
     const target = this.world.playerManager.get(Number(msg.targetCharacterId));
-    if (!inviter || !target || !inviter.guildId) return;
+    if (!inviter || !target || !inviter.guildId || inviter.characterId === target.characterId) return;
+    if (!(await this.world.guildManager.podeConvidar(inviter))) throw new Error("So o lider da guilda convida.");
     this.world.guildManager.invite(inviter.characterId, target.characterId);
     this.send(target.socket, {
       type: "guild_invite",
@@ -235,7 +315,7 @@ class WsGateway {
   _partyInvite(socket, msg) {
     const leader = this.world.playerManager.getBySocket(socket);
     const target = this.world.playerManager.get(Number(msg.targetCharacterId));
-    if (!leader || !target) return;
+    if (!leader || !target || leader.characterId === target.characterId) return;
     this.world.partyManager.invite(leader.characterId, target.characterId);
     this.send(target.socket, {
       type: "party_invite",

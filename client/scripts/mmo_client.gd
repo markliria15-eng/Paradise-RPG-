@@ -59,6 +59,10 @@ func _process(_delta: float) -> void:
 				if str(parsed.get("type", "")) == "auth_ok":
 					_connecting = false
 					world_connected.emit()
+				elif str(parsed.get("type", "")) == "token_refresh":
+					# pulseira de acesso nova (vale 1 dia): usada se precisar reconectar
+					token = str(parsed.get("token", token))
+					continue
 				world_message.emit(parsed)
 	elif state == WebSocketPeer.STATE_CLOSED:
 		if _last_socket_state != WebSocketPeer.STATE_CLOSED:

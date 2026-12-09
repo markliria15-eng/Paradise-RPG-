@@ -261,7 +261,7 @@ func _physics_process(delta: float) -> void:
 		if burn_tick_timer <= 0:
 			burn_tick_timer = 1.0
 			receive_damage(max(1, burn_damage))
-	if target.in_safe_zone or (safe_zone_checker.is_valid() and bool(safe_zone_checker.call(global_position))):
+	if target.in_safe_zone or target.fantasma or (safe_zone_checker.is_valid() and bool(safe_zone_checker.call(global_position))):
 		_golpe_timer = 0.0
 		_cancel_charge()
 		velocity = Vector2.ZERO

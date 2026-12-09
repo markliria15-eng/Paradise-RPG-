@@ -1,5 +1,7 @@
 const config = require("../config");
 const AntiCheatManager = require("../managers/antiCheatManager");
+const KillManager = require("../managers/killManager");
+const QuestManager = require("../managers/questManager");
 const MapManager = require("../managers/mapManager");
 const PlayerManager = require("../managers/playerManager");
 const EntityManager = require("../managers/entityManager");
@@ -23,6 +25,7 @@ const VipManager = require("../managers/vipManager");
 const AchievementManager = require("../managers/achievementManager");
 const SeasonManager = require("../managers/seasonManager");
 const mmoRepo = require("../repositories/mmoRepository");
+const guildRepo = require("../repositories/guildRepository");
 const logger = require("../utils/logger");
 
 class WorldService {
@@ -56,6 +59,8 @@ class WorldService {
       bossManager: this.bossManager
     });
     this.antiCheat = new AntiCheatManager();
+    this.killManager = new KillManager();
+    this.questManager = new QuestManager();
     this.lastSaveTick = Date.now();
   }
 
@@ -91,6 +96,10 @@ class WorldService {
       throw new Error("Login duplicado com mesmo personagem.");
     }
     const session = this.playerManager.addSession(socket, payload);
+    // guilda vinha sempre vazia depois de relogar (chat e convites de guilda paravam)
+    guildRepo.guildOfCharacter(session.characterId)
+      .then((g) => { if (g) session.guildId = g.id; })
+      .catch(() => {});
     this.transport.send(socket, {
       type: "world_entered",
       self: session,
@@ -104,9 +113,71 @@ class WorldService {
     return session;
   }
 
+  // ------------------------------------------------------------------ fantasma
+  // Morrer em evento de chefe (120 s) ou no PvP (60 s): sem penalidade, vira fantasma que anda e
+  // observa; depois da espera pode reviver onde morreu (ou continuar fantasma).
+  virarFantasma(player, tipo, nowMs) {
+    if (player.fantasma) return player.fantasma;
+    const espera = tipo === "pvp" ? config.antiCheat.ghostPvpMs : config.antiCheat.ghostEventMs;
+    player.fantasma = { tipo, liberaEm: nowMs + espera, pos: { ...player.pos } };
+    player.hp = 0;
+    return player.fantasma;
+  }
+
+  handleGhostStart(socket, msg) {
+    const player = this.playerManager.getBySocket(socket);
+    if (!player) return;
+    const tipo = msg.kind === "pvp" ? "pvp" : "evento";
+    const nowMs = Date.now();
+    let ok = Boolean(player.fantasma);
+    if (!ok && tipo === "pvp") ok = this.pvpManager.inCombat(player);  // levou golpe de jogador agora ha pouco
+    if (!ok && tipo === "evento") ok = this.killManager.podeFantasmaEvento(player, nowMs);
+    if (!ok) {
+      this.antiCheat.flag(player, "fantasma sem motivo", { tipo });
+      this.transport.send(socket, { type: "ghost_rejected", phase: "start", kind: tipo });
+      return;
+    }
+    const f = this.virarFantasma(player, tipo, nowMs);
+    this.transport.send(socket, { type: "ghost_started", kind: f.tipo, waitMs: Math.max(0, f.liberaEm - nowMs) });
+  }
+
+  handleGhostRevive(socket) {
+    const player = this.playerManager.getBySocket(socket);
+    if (!player || !player.fantasma) return;
+    const nowMs = Date.now();
+    if (nowMs < player.fantasma.liberaEm) {
+      this.transport.send(socket, {
+        type: "ghost_rejected", phase: "revive", waitMs: player.fantasma.liberaEm - nowMs
+      });
+      return;
+    }
+    // revive onde morreu (nao onde o fantasma foi passear)
+    player.pos = { ...player.fantasma.pos };
+    player.fantasma = null;
+    player.hp = 1;  // o proximo salvamento traz a vida que o jogo der
+    this.antiCheat.clear(player.characterId);
+    this.pvpManager.combatTag.delete(player.characterId);
+    this.transport.send(socket, { type: "ghost_revived", pos: player.pos });
+  }
+
+  // Derruba as conexoes de uma conta (senha trocada / sair de todos os aparelhos)
+  expulsarConta(accountId, motivo) {
+    for (const p of this.playerManager.all()) {
+      if (Number(p.accountId) !== Number(accountId) || !p.socket) continue;
+      this.transport.send(p.socket, { type: "error", message: motivo });
+      try { p.socket.close(4001, "sessao encerrada"); } catch (_) {}
+    }
+  }
+
   async removePlayer(socket) {
     const session = this.playerManager.removeSession(socket);
     if (!session) return;
+    if (session.fantasma) {
+      // saiu como fantasma: volta vivo onde morreu na proxima vez
+      session.pos = { ...session.fantasma.pos };
+      session.hp = Math.max(1, session.hp || 0);
+      session.fantasma = null;
+    }
     this.tradeManager.cancelForCharacter(session.characterId);
     this.antiCheat.clear(session.characterId);
     await this.saveManager.savePlayerState(session);
@@ -189,21 +260,29 @@ class WorldService {
     const player = this.playerManager.getBySocket(socket);
     if (!player) return;
     const state = msg.state && typeof msg.state === "object" ? msg.state : {};
-    const mapId = this.mapManager.exists(state.map) ? state.map : player.map;
-    player.level = this._safeInt(state.level, player.level, 1, 999);
-    player.xp = this._safeInt(state.xp, player.xp, 0, 999999999);
-    player.hp = this._safeInt(state.hp, player.hp, 0, 999999);
-    player.mana = this._safeInt(state.mana, player.mana, 0, 999999);
-    player.gold = this._safeInt(state.gold, player.gold, 0, 999999999);
-    player.diamonds = this._safeInt(state.diamonds ?? state.diamantes, player.diamonds || 0, 0, 999999999);
-    player.map = mapId;
-    player.pos = this.mapManager.clampPosition(mapId, state.pos || player.pos);
-    const skills = this._sanitizeSkills(state.skills);
-    if (skills) {
-      player.skills = skills;
+    const nowMs = Date.now();
+    // o que o cliente manda e conferido: nivel/xp/ouro com teto pelo tempo jogado, sem diamantes,
+    // sem teleporte, vida dentro do maximo (antiCheatManager.sanitizeSave)
+    const ok = this.antiCheat.sanitizeSave(player, state, nowMs, this.mapManager, this.pvpManager.inCombat(player));
+    if (!ok) {
+      this.transport.send(socket, { type: "character_saved", ok: false, reason: "save_too_fast" });
+      return;
     }
+    player.level = ok.level;
+    player.xp = ok.xp;
+    player.hp = ok.hp;
+    player.mana = ok.mana;
+    player.gold = ok.gold;
+    player.pos = ok.pos;
+    if (ok.skills) player.skills = ok.skills;
+    player.lastSaveAcceptedAt = nowMs;
     await this.saveManager.savePlayerState(player);
-    this.transport.send(socket, { type: "character_saved", ok: true });
+    this.transport.send(socket, {
+      type: "character_saved",
+      ok: true,
+      // o cliente pode corrigir o que foi cortado
+      accepted: { level: player.level, xp: player.xp, gold: player.gold, diamonds: player.diamonds || 0, hp: player.hp }
+    });
   }
 
   _safeInt(value, fallback, min, max) {
@@ -212,26 +291,23 @@ class WorldService {
     return Math.max(min, Math.min(max, parsed));
   }
 
-  _sanitizeSkills(skills) {
-    if (!skills || typeof skills !== "object") return null;
-    const result = {};
-    for (const key of ["fighting", "distance", "magic", "protection"]) {
-      const item = skills[key] && typeof skills[key] === "object" ? skills[key] : {};
-      result[key] = {
-        level: this._safeInt(item.level, 10, 1, 999),
-        xp: this._safeInt(item.xp, 0, 0, 999999999)
-      };
-    }
-    return result;
-  }
-
   processMoves(nowMs) {
     for (const [characterId, move] of this.playerManager.drainPendingMoves()) {
       const player = this.playerManager.get(characterId);
       if (!player) continue;
       const previousMap = player.map;
       const mapChanged = previousMap !== move.map;
-      const anti = mapChanged ? { ok: true } : this.antiCheat.validateMove(characterId, move.pos, nowMs);
+      const anti = mapChanged
+        ? this.mapManager.canChangeMap(previousMap, player.pos, move.map, move.pos, config.antiCheat)
+        : this.antiCheat.validateMove(characterId, move.pos, nowMs);
+      if (!anti.ok && mapChanged) {
+        this.antiCheat.flag(player, "troca de mapa sem portal", { de: previousMap, para: move.map });
+      }
+      // fantasma anda pelo mapa, mas nao troca de mapa (nem portal, nem cidade)
+      if (anti.ok && player.fantasma && mapChanged) {
+        anti.ok = false;
+        anti.reason = "ghost_cannot_change_map";
+      }
       if (!anti.ok) {
         this.transport.send(player.socket, {
           type: "anti_cheat_violation",
@@ -248,6 +324,9 @@ class WorldService {
       }
       player.map = move.map;
       player.pos = move.pos;
+      // renascer na cidade so acontece morrendo: o servidor cobra a morte (niveis, xp e 5% do ouro).
+      // Assim "morrer" nao vira teleporte gratis, e um cliente que pule a penalidade nao ganha nada.
+      if (anti.via === "respawn") this.aplicarMorte(player);
       if (mapChanged) {
         this.antiCheat.validateMove(characterId, move.pos, nowMs);
       }
@@ -271,8 +350,10 @@ class WorldService {
       });
       return;
     }
-    const channel = String(msg.channel || "global");
-    const message = this.chatManager.buildMessage(channel, player.name, msg.text || "");
+    const channel = ["global", "local", "guild"].includes(msg.channel) ? msg.channel : "global";
+    const texto = String(msg.text || "").trim();
+    if (!texto) return;
+    const message = this.chatManager.buildMessage(channel, player.name, texto);
     if (channel === "local") {
       this.transport.send(socket, message);
       for (const near of this.playersNear(player, 420)) {
@@ -280,7 +361,11 @@ class WorldService {
       }
       return;
     }
-    if (channel === "guild" && player.guildId) {
+    if (channel === "guild" && !player.guildId) {
+      this.transport.send(socket, { type: "chat_error", text: "Voce nao esta numa guilda." });
+      return;
+    }
+    if (channel === "guild") {
       for (const p of this.playerManager.all()) {
         if (p.guildId === player.guildId) {
           this.transport.send(p.socket, message);
@@ -295,12 +380,20 @@ class WorldService {
     const attacker = this.playerManager.getBySocket(socket);
     if (!attacker) return;
     const defender = this.playerManager.get(Number(msg.targetCharacterId));
-    if (!defender) return;
-    const result = this.combatManager.attackPlayer(attacker, defender, {
-      power: Number(msg.power || 1.0),
-      baseAttack: Number(msg.baseAttack || 12)
-    });
+    if (!defender || defender.characterId === attacker.characterId) return;
+    if (attacker.fantasma || defender.fantasma) return;  // fantasma nao ataca nem apanha
+    if (defender.map !== attacker.map || (defender.hp || 0) <= 0) return;
+    const check = this.antiCheat.checkAttack(attacker, defender.pos, Date.now());
+    if (!check.ok) {
+      this.transport.send(socket, { type: "pvp_attack_result", ok: false, reason: check.reason, targetCharacterId: defender.characterId });
+      return;
+    }
+    const result = this.combatManager.attackPlayer(attacker, defender, this.antiCheat.attackContext(attacker, msg));
     this.transport.send(socket, { type: "pvp_attack_result", ...result, targetCharacterId: defender.characterId });
+    if (result.ok && defender.hp <= 0) {
+      // derrubado no PvP: vira fantasma por 60 s, sem penalidade (Mark, 2026-12-09)
+      this.virarFantasma(defender, "pvp", Date.now());
+    }
     if (result.ok) {
       this.transport.send(defender.socket, {
         type: "pvp_damage_taken",
@@ -316,13 +409,70 @@ class WorldService {
     }
   }
 
+  // Abate de monstro avisado pelo jogo: o servidor confere e ele mesmo paga XP, ouro e drops
+  async handleEnemyKill(socket, msg) {
+    const player = this.playerManager.getBySocket(socket);
+    if (!player) return;
+    if (player.fantasma) return;
+    const nome = String(msg.enemy || "").slice(0, 60);
+    const pos = msg.pos ? { x: Number(msg.pos.x), y: Number(msg.pos.y) } : null;
+    const conf = this.killManager.conferir(player, nome, pos, Date.now());
+    if (!conf.ok) {
+      if (conf.reason !== "longe_demais") this.antiCheat.flag(player, "abate recusado", { monstro: nome, motivo: conf.reason });
+      this.transport.send(socket, { type: "kill_rejected", enemy: nome, reason: conf.reason });
+      return;
+    }
+    const r = this.killManager.recompensa(nome, conf.fonte);
+    mmoRepo.addKill(player.characterId, nome).catch(() => null);
+    KillManager.ganharXp(player, r.xp);
+    player.gold = (player.gold || 0) + r.gold;
+    for (const item of r.items) {
+      await mmoRepo.addInventoryItem(player.characterId, item, 1).catch(() => null);
+    }
+    this.transport.send(socket, {
+      type: "kill_reward", enemy: nome, pos, xp: r.xp, gold: r.gold, items: r.items,
+      level: player.level, xpTotal: player.xp
+    });
+  }
+
+  // Missao entregue no NPC: o servidor confere e paga (uma vez por personagem)
+  async handleQuestComplete(socket, msg) {
+    const player = this.playerManager.getBySocket(socket);
+    if (!player) return;
+    if (player.fantasma) return;
+    const questId = String(msg.questId || "").slice(0, 64);
+    // uma missao por vez: duas mensagens juntas passavam pela espera de 30 s
+    if (player.missaoEmAndamento) return;
+    player.missaoEmAndamento = true;
+    let r;
+    try {
+      r = await this.questManager.concluir(player, questId);
+    } finally {
+      player.missaoEmAndamento = false;
+    }
+    if (!r.ok) {
+      if (r.reason !== "missao_ja_paga") this.antiCheat.flag(player, "missao recusada", { questId, motivo: r.reason });
+      this.transport.send(socket, { type: "quest_rejected", questId, reason: r.reason, target: r.alvo || "" });
+      return;
+    }
+    KillManager.ganharXp(player, r.xp);
+    player.gold = (player.gold || 0) + r.gold;
+    this.transport.send(socket, {
+      type: "quest_reward", questId, xp: r.xp, gold: r.gold, items: r.items, level: player.level, xpTotal: player.xp
+    });
+  }
+
   handleBossAttack(socket, msg) {
     const attacker = this.playerManager.getBySocket(socket);
     if (!attacker) return;
-    const result = this.combatManager.attackBoss(attacker, msg.bossId, {
-      power: Number(msg.power || 1.0),
-      baseAttack: Number(msg.baseAttack || 12)
-    });
+    const boss = this.entityManager.getBoss(msg.bossId);
+    if (!boss || boss.hp <= 0) return;
+    const check = this.antiCheat.checkAttack(attacker, boss.pos, Date.now());
+    if (!check.ok) {
+      this.transport.send(socket, { type: "boss_attack_result", ok: false, reason: check.reason, bossId: msg.bossId });
+      return;
+    }
+    const result = this.combatManager.attackBoss(attacker, msg.bossId, this.antiCheat.attackContext(attacker, msg));
     this.transport.send(socket, { type: "boss_attack_result", ...result, bossId: msg.bossId });
   }
 
@@ -340,8 +490,8 @@ class WorldService {
   async handleCraftAttempt(socket, msg) {
     const player = this.playerManager.getBySocket(socket);
     if (!player) return;
-    const result = await this.craftingManager.craft(player.characterId, String(msg.recipeCode || ""));
-    this.transport.send(socket, { type: "crafting_result", ...result });
+    const result = await this.comOuroSincronizado(player, () => this.craftingManager.craft(player.characterId, String(msg.recipeCode || "")));
+    this.transport.send(socket, { type: "crafting_result", ...result, gold: player.gold });
   }
 
   async handlePetsState(socket) {
@@ -385,8 +535,9 @@ class WorldService {
   async handleDungeonStart(socket, msg) {
     const leader = this.playerManager.getBySocket(socket);
     if (!leader) return;
+    // so entra quem esta no mesmo mapa do lider (ninguem ganha recompensa de longe)
     const partyMembers = leader.partyId
-      ? this.playerManager.all().filter((p) => p.partyId === leader.partyId)
+      ? this.playerManager.all().filter((p) => p.partyId === leader.partyId && p.map === leader.map)
       : [leader];
     const started = await this.dungeonManager.startRun({
       dungeonCode: String(msg.dungeonCode || ""),
@@ -431,8 +582,36 @@ class WorldService {
   async handleMarketCollect(socket) {
     const player = this.playerManager.getBySocket(socket);
     if (!player) return;
-    const result = await this.marketManager.collectPayouts(player.characterId);
-    this.transport.send(socket, { type: "market_collect_result", ...result });
+    const result = await this.comOuroSincronizado(player, () => this.marketManager.collectPayouts(player.characterId));
+    this.transport.send(socket, { type: "market_collect_result", ...result, gold: player.gold });
+  }
+
+  aplicarMorte(player) {
+    const perde = AntiCheatManager.niveisPerdidosNaMorte(player.level);
+    player.level = Math.max(1, player.level - perde);
+    player.xp = 0;
+    player.gold = Math.floor((player.gold || 0) * 0.95);
+    player.fantasma = null;
+    player.hp = Math.max(1, player.hp || 0);
+    this.pvpManager.combatTag.delete(player.characterId);  // o proximo salvamento traz a vida de volta
+    this.transport.send(player.socket, { type: "death_penalty", levelsLost: perde, level: player.level });
+  }
+
+  // Operacao que mexe no ouro direto no banco (comprar, receber venda, criar item). Antes o ouro
+  // so mudava no banco e o salvamento seguinte escrevia por cima o valor antigo da memoria: comprar
+  // no mercado saia de graca e o vendedor perdia o que recebeu. Agora: grava a memoria, faz a
+  // operacao e traz o ouro do banco de volta. Uma de cada vez por jogador.
+  async comOuroSincronizado(player, operacao) {
+    if (player.ocupadoOuro) throw new Error("Aguarde a operacao anterior.");
+    player.ocupadoOuro = true;
+    try {
+      await this.saveManager.savePlayerState(player);
+      return await operacao();
+    } finally {
+      const row = await mmoRepo.getCharacterGold(player.characterId).catch(() => null);
+      if (row) player.gold = Number(row.gold);
+      player.ocupadoOuro = false;
+    }
   }
 
   async handleMarketCreate(socket, msg) {
@@ -440,11 +619,11 @@ class WorldService {
     if (!seller) return;
     const listing = await this.marketManager.createListing({
       sellerCharacterId: seller.characterId,
-      itemId: String(msg.itemId || ""),
+      itemId: String(msg.itemId || "").slice(0, 80),
       quantity: Number(msg.quantity || 1),
       price: Number(msg.price || 0),
-      rarity: String(msg.rarity || "common"),
-      category: String(msg.category || "misc")
+      rarity: String(msg.rarity || "common").slice(0, 24),
+      category: String(msg.category || "misc").slice(0, 24)
     });
     this.transport.send(socket, { type: "market_listing_created", listing });
   }
@@ -452,8 +631,8 @@ class WorldService {
   async handleMarketBuy(socket, msg) {
     const buyer = this.playerManager.getBySocket(socket);
     if (!buyer) return;
-    const result = await this.marketManager.buy(Number(msg.listingId), buyer.characterId);
-    this.transport.send(socket, { type: "market_buy_result", ...result });
+    const result = await this.comOuroSincronizado(buyer, () => this.marketManager.buy(Number(msg.listingId), buyer.characterId));
+    this.transport.send(socket, { type: "market_buy_result", ...result, gold: buyer.gold });
   }
 
   async handleVipStatus(socket) {

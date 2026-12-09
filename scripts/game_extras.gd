@@ -1304,7 +1304,7 @@ func _update_dodge_button() -> void:
 		dodge_button.modulate = Color.WHITE
 
 
-func show_death(killer: Dictionary) -> void:
+func show_death(killer: Dictionary, modo: String = "") -> void:
 	var golpe := str(killer.get("golpe", ""))
 	var de := str(killer.get("de", ""))
 	var tips: Dictionary = main._rule(["dicas_morte"], {})
@@ -1331,7 +1331,13 @@ func show_death(killer: Dictionary) -> void:
 		box.add_child(tip_label)
 	if golpe != "" and golpe != "inimigo_comum" and golpe != "veneno":
 		box.add_child(main._panel_label("Lembre: ESPACO (ou o botao ESQUIVA) rola para fora do golpe.", 14, Color("#b8c6d8")))
-	box.add_child(main._panel_label("Voce perdeu 5% do ouro e voltou para a cidade.", 14, Color("#b8c6d8")))
+	match modo:
+		"evento":
+			box.add_child(main._panel_label("Morte no evento de chefe: sem penalidade. Voce virou fantasma e pode reviver aqui em 2 minutos.", 14, Color("#b8d8ff")))
+		"pvp":
+			box.add_child(main._panel_label("Morte no PvP: sem penalidade. Voce virou fantasma e pode reviver aqui em 60 segundos.", 14, Color("#b8d8ff")))
+		_:
+			box.add_child(main._panel_label("Voce perdeu niveis/xp e 5% do ouro e voltou para a cidade.", 14, Color("#b8c6d8")))
 
 
 func _give_trophy_first_kill(boss_name: String) -> void:
@@ -1406,6 +1412,9 @@ func spawn_event_boss(boss_name: String) -> bool:
 func _event_boss_reward(boss_name: String) -> void:
 	if boss_name != event_boss_name:
 		return
+	if bool(main.get("online_mode")):
+		event_boss_name = ""
+		return  # online o servidor ja soma o bonus do evento no abate
 	var c: Dictionary = main._rule(["chefes_evento", boss_name], {})
 	var data: Dictionary = main.enemies_db.get(boss_name, {})
 	var xp := int(float(data.get("xp", 100)) * (float(c.get("bonus_xp_mult", 1.0)) - 1.0))

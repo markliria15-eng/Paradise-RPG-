@@ -365,3 +365,15 @@ CREATE INDEX IF NOT EXISTS idx_market_listings_item_sold ON market_listings(item
 CREATE INDEX IF NOT EXISTS idx_market_payouts_pending ON market_payouts(seller_character_id) WHERE collected_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_rank_cache_key ON rank_cache(rank_key);
 CREATE INDEX IF NOT EXISTS idx_character_achievements_character ON character_achievements(character_id);
+
+-- Abates pagos pelo servidor (usados para conferir missoes de "matar N")
+CREATE TABLE IF NOT EXISTS character_kills (
+  character_id BIGINT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  enemy VARCHAR(60) NOT NULL,
+  total INT NOT NULL DEFAULT 0,
+  PRIMARY KEY (character_id, enemy)
+);
+
+-- Versao da "pulseira de acesso": trocar a senha ou sair de todos os aparelhos aumenta e
+-- invalida os tokens antigos
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0;

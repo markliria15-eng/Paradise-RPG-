@@ -50,6 +50,7 @@ function signToken(account) {
       username: account.username,
       vip: account.vip,
       premiumDays: account.premium_days,
+      tv: Number(account.token_version || 0),
       jti
     },
     config.jwtSecret,
@@ -134,11 +135,49 @@ async function login(payload) {
 }
 
 function verifyToken(token) {
-  return jwt.verify(token, config.jwtSecret);
+  return jwt.verify(String(token || ""), config.jwtSecret, { algorithms: ["HS256"] });
+}
+
+// Token valido E ainda nao cancelado (versao igual a da conta). Devolve a conta.
+async function contaDoToken(token) {
+  let claims;
+  try {
+    claims = verifyToken(token);
+  } catch (_) {
+    throw new Error("Sessao expirada. Entre de novo.");
+  }
+  const conta = await accountRepo.findById(Number(claims.sub));
+  if (!conta || conta.banned) throw new Error("Conta banida.");
+  if (Number(claims.tv || 0) !== Number(conta.token_version || 0)) throw new Error("Sessao encerrada. Entre de novo.");
+  return conta;
+}
+
+// "Sair de todos os aparelhos": todas as pulseiras antigas param de valer
+async function logoutAll(token) {
+  const conta = await contaDoToken(token);
+  await accountRepo.bumpTokenVersion(conta.id);
+  return conta.id;
+}
+
+const novaSenhaSchema = z.object({ oldPassword: z.string().min(6).max(72), newPassword: z.string().min(6).max(72) });
+
+// Trocar a senha tambem cancela as pulseiras antigas; devolve uma nova para este aparelho
+async function changePassword(token, payload) {
+  const conta = await contaDoToken(token);
+  const data = novaSenhaSchema.safeParse(payload || {});
+  if (!data.success) throw new Error("Erro: a senha precisa ter pelo menos 6 caracteres.");
+  if (!(await bcrypt.compare(data.data.oldPassword, conta.password_hash))) throw new Error("Senha atual errada.");
+  await accountRepo.updatePassword(conta.id, await bcrypt.hash(data.data.newPassword, 12));
+  const nova = await accountRepo.findById(conta.id);
+  return { accountId: conta.id, token: signToken(nova).token };
 }
 
 module.exports = {
   register,
   login,
-  verifyToken
+  verifyToken,
+  signToken,
+  contaDoToken,
+  logoutAll,
+  changePassword
 };

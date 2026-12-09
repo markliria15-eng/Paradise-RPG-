@@ -66,7 +66,10 @@ func _process(delta: float) -> void:
 	regen_timer += delta
 	if regen_timer >= 1.0:
 		regen_timer = 0
-		_apply_map_regen()
+		if player.fantasma:
+			_atualizar_painel_fantasma()
+		else:
+			_apply_map_regen()
 	_update_safe_zone_state()
 	_update_map_exploration()
 	_update_current_target()
@@ -423,6 +426,15 @@ func _on_mmo_world_message(payload: Dictionary) -> void:
 			_refresh_mmo_panel_from_cache(msg_type)
 		"crafting_result":
 			var success: bool = bool(payload.get("success", false))
+			# aplica aqui o que o servidor ja gastou/criou (antes o ouro local nao baixava e o
+			# salvamento seguinte era marcado como trapaca)
+			var receita: Dictionary = payload.get("recipe", {})
+			if player != null and not receita.is_empty():
+				player.ouro = max(0, player.ouro - int(receita.get("gold_cost", 0)))
+				for mat in receita.get("materials", []):
+					player.inventory.remove_item(str(mat.get("item_id", "")), int(mat.get("amount", 0)))
+				if success:
+					player.inventory.add_item(str(receita.get("result_item_id", "")), max(1, int(receita.get("result_amount", 1))))
 			_flash("Crafting: %s" % ("Sucesso!" if success else "Falhou."))
 			if current_panel == "crafting":
 				_show_crafting_window(true)
@@ -458,6 +470,21 @@ func _on_mmo_world_message(payload: Dictionary) -> void:
 			mmo_cache["market_prices"] = precos
 			if current_panel == "market":
 				_show_market(true)
+		"kill_reward":
+			var onde_d: Dictionary = payload.get("pos", {}) if payload.get("pos") is Dictionary else {}
+			var onde := Vector2(float(onde_d.get("x", player.global_position.x)), float(onde_d.get("y", player.global_position.y)))
+			_pagar_abate(int(payload.get("xp", 0)), int(payload.get("gold", 0)), payload.get("items", []), onde)
+		"kill_rejected":
+			pass  # abate que o servidor nao reconheceu: sem recompensa
+		"quest_reward":
+			player.gain_xp(int(payload.get("xp", 0)))
+			player.ouro += int(payload.get("gold", 0))
+			for item_name in payload.get("items", []):
+				player.inventory.add_item(str(item_name), 1)
+			_flash("Missao paga: +%d XP e +%d ouro." % [int(payload.get("xp", 0)), int(payload.get("gold", 0))])
+		"quest_rejected":
+			if str(payload.get("reason", "")) != "missao_ja_paga":
+				_flash("Missao sem recompensa: o servidor nao confirmou (%s)." % str(payload.get("reason", "")))
 		"character_saved":
 			if bool(payload.get("ok", false)):
 				_flash("Progresso online salvo.")
@@ -465,10 +492,29 @@ func _on_mmo_world_message(payload: Dictionary) -> void:
 			_flash("Dungeon iniciada: %s" % str(payload.get("dungeon", {}).get("name", "instancia")))
 		"error":
 			_flash("Online: " + str(payload.get("message", "erro")))
+		"ghost_revived":
+			_aplicar_reviver()
+		"ghost_rejected":
+			if str(payload.get("phase", "")) == "start" and player != null and player.fantasma:
+				# o servidor nao reconheceu o evento/PvP: morte normal (penalidade e cidade)
+				fantasma_tipo = ""
+				player.fantasma = false
+				player.modulate = Color.WHITE
+				if fantasma_painel != null and is_instance_valid(fantasma_painel):
+					fantasma_painel.visible = false
+				_morte_normal()
+			elif str(payload.get("phase", "")) == "revive":
+				fantasma_libera_em = _agora_s() + float(payload.get("waitMs", 0)) / 1000.0
+				_flash("Ainda nao: o servidor pede mais %d s." % ceili(float(payload.get("waitMs", 0)) / 1000.0))
 		"pvp_damage_taken":
+			ultimo_dano_pvp_em = _agora_s()
 			if player != null:
 				var dmg := int(payload.get("damage", 0))
 				player.receive_damage(dmg)
+				# o servidor diz que a vida acabou: morre aqui tambem (senao ficava vivo no jogo e
+				# morto no servidor, sem conseguir andar)
+				if int(payload.get("hp", 1)) <= 0 and player.vida > 0:
+					player.call("_take_raw_damage", player.vida)
 		_:
 			pass
 
@@ -1627,14 +1673,14 @@ func _enemy_killed(enemy: Enemy) -> void:
 		if was_boss:
 			game_extras.note_boss_fight(enemy)
 		game_extras.on_kill(enemy.enemy_name, was_boss)
-	player.gain_xp(int(result["xp"]))
 	player.on_enemy_killed()
 	quest_system.register_kill(enemy.enemy_name)
-	var gold := int(result["ouro"])
-	if gold > 0:
-		_spawn_coin_drop(gold, enemy.global_position + Vector2(randf_range(-18, 18), randf_range(-18, 18)))
-	for item_name in result["items"]:
-		_spawn_drop(str(item_name), enemy.global_position + Vector2(randf_range(-24, 24), randf_range(-24, 24)))
+	if online_mode and mmo_client != null:
+		# online quem paga XP, ouro e drops e o servidor (resposta "kill_reward")
+		mmo_client.call("send", {"type": "enemy_kill", "enemy": enemy.enemy_name,
+			"pos": {"x": enemy.global_position.x, "y": enemy.global_position.y}})
+	else:
+		_pagar_abate(int(result["xp"]), int(result["ouro"]), result["items"], enemy.global_position)
 	if was_boss:
 		_open_boss_portal_permanently(spawn_map, enemy.enemy_name)
 		if online_mode:
@@ -1647,7 +1693,107 @@ func _enemy_killed(enemy: Enemy) -> void:
 	if not spawn_data.is_empty():
 		_schedule_enemy_respawn(enemy.enemy_name, spawn_data, spawn_map)
 
+func _pagar_abate(xp_ganho: int, gold: int, itens: Array, onde: Vector2) -> void:
+	player.gain_xp(xp_ganho)
+	if gold > 0:
+		_spawn_coin_drop(gold, onde + Vector2(randf_range(-18, 18), randf_range(-18, 18)))
+	for item_name in itens:
+		_spawn_drop(str(item_name), onde + Vector2(randf_range(-24, 24), randf_range(-24, 24)))
+
+# ------------------------------------------------------------------ fantasma
+# Evento de chefe ativo no mapa ou golpe de jogador ha pouco: morte vira fantasma (sem penalidade)
+func _modo_da_morte() -> String:
+	if _agora_s() - ultimo_dano_pvp_em <= 5.0:
+		return "pvp"
+	if game_extras != null:
+		var chefe: Variant = game_extras.get("event_boss_alive")
+		if chefe != null and is_instance_valid(chefe):
+			return "evento"
+	return ""
+
+func _agora_s() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+func _entrar_fantasma(modo: String) -> void:
+	fantasma_tipo = modo
+	fantasma_pos = player.global_position
+	fantasma_libera_em = _agora_s() + (FANTASMA_ESPERA_PVP if modo == "pvp" else FANTASMA_ESPERA_EVENTO)
+	player.virar_fantasma()
+	_mostrar_painel_fantasma()
+	if online_mode and mmo_client != null:
+		mmo_client.call("send", {"type": "ghost_start", "kind": modo})
+	_flash("Voce virou fantasma: ande e observe. Reviver libera em %d s." % int(fantasma_libera_em - _agora_s()))
+
+func _mostrar_painel_fantasma() -> void:
+	if fantasma_painel == null or not is_instance_valid(fantasma_painel):
+		fantasma_painel = PanelContainer.new()
+		fantasma_painel.anchor_left = 0.5
+		fantasma_painel.anchor_right = 0.5
+		fantasma_painel.offset_left = -190
+		fantasma_painel.offset_right = 190
+		fantasma_painel.offset_top = 96
+		var estilo := StyleBoxFlat.new()
+		estilo.bg_color = Color(0.08, 0.12, 0.2, 0.82)
+		estilo.border_color = Color("#9cc8ff")
+		estilo.set_border_width_all(2)
+		estilo.set_corner_radius_all(10)
+		estilo.set_content_margin_all(10)
+		fantasma_painel.add_theme_stylebox_override("panel", estilo)
+		var caixa := VBoxContainer.new()
+		caixa.alignment = BoxContainer.ALIGNMENT_CENTER
+		fantasma_painel.add_child(caixa)
+		fantasma_texto = Label.new()
+		fantasma_texto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		fantasma_texto.add_theme_font_size_override("font_size", 18)
+		caixa.add_child(fantasma_texto)
+		fantasma_botao = Button.new()
+		fantasma_botao.text = "Reviver aqui"
+		fantasma_botao.custom_minimum_size = Vector2(220, 52)
+		fantasma_botao.add_theme_font_size_override("font_size", 20)
+		fantasma_botao.pressed.connect(_reviver_fantasma)
+		caixa.add_child(fantasma_botao)
+		ui.add_child(fantasma_painel)
+	fantasma_painel.visible = true
+	_atualizar_painel_fantasma()
+
+func _atualizar_painel_fantasma() -> void:
+	if fantasma_tipo.is_empty() or fantasma_painel == null or not is_instance_valid(fantasma_painel):
+		return
+	var falta := ceili(fantasma_libera_em - _agora_s())
+	if falta > 0:
+		fantasma_texto.text = "Fantasma - reviver em %d s" % falta
+		fantasma_botao.disabled = true
+	else:
+		fantasma_texto.text = "Fantasma - pode reviver (ou continuar observando)"
+		fantasma_botao.disabled = false
+
+func _reviver_fantasma() -> void:
+	if fantasma_tipo.is_empty():
+		return
+	var falta := ceili(fantasma_libera_em - _agora_s())
+	if falta > 0:
+		_flash("Ainda faltam %d s para reviver." % falta)
+		return
+	if online_mode and mmo_client != null:
+		mmo_client.call("send", {"type": "ghost_revive"})  # aplica quando o servidor confirmar
+		return
+	_aplicar_reviver()
+
+func _aplicar_reviver() -> void:
+	if fantasma_tipo.is_empty():
+		return
+	fantasma_tipo = ""
+	player.global_position = fantasma_pos
+	player.sair_de_fantasma()
+	if fantasma_painel != null and is_instance_valid(fantasma_painel):
+		fantasma_painel.visible = false
+	_flash("Voce reviveu.")
+
 func _interact() -> void:
+	# fantasma: E/OK so serve para reviver (nada de portal, NPC, coleta)
+	if player != null and player.fantasma:
+		_reviver_fantasma()
+		return
 	if selected_npc != null and not is_instance_valid(selected_npc):
 		selected_npc = null
 	# pet pedindo algo e perto do heroi: E/OK atende o pet
@@ -1851,10 +1997,14 @@ func _handle_quest_npc(quest_id: String) -> void:
 	elif quest_system.active.has(quest_id) and quest_system.is_ready(quest_id):
 		var rewards := quest_system.complete(quest_id)
 		AudioManager.play_sfx("missao_concluida")
-		player.gain_xp(int(rewards.get("xp", 0)))
-		player.ouro += int(rewards.get("ouro", 0))
-		for item_name in rewards.get("items", []):
-			player.inventory.add_item(str(item_name), 1)
+		if online_mode and mmo_client != null:
+			# online a recompensa vem do servidor (resposta "quest_reward")
+			mmo_client.call("send", {"type": "quest_complete", "questId": quest_id})
+		else:
+			player.gain_xp(int(rewards.get("xp", 0)))
+			player.ouro += int(rewards.get("ouro", 0))
+			for item_name in rewards.get("items", []):
+				player.inventory.add_item(str(item_name), 1)
 		var done_text := str(quest_system.quests.get(quest_id, {}).get("done", "Voce voltou com tudo que eu precisava. Aqui esta sua recompensa."))
 		if selected_npc != null:
 			_show_npc_bubble(selected_npc, done_text)
@@ -1939,8 +2089,19 @@ func _update_pet_combat(delta: float) -> void:
 func _player_died() -> void:
 	var killer: Dictionary = player.last_hit.duplicate()
 	player.last_hit = {}
+	var modo := _modo_da_morte()
 	if game_extras != null:
-		game_extras.call_deferred("show_death", killer)
+		game_extras.call_deferred("show_death", killer, modo)
+	if not modo.is_empty():
+		_entrar_fantasma(modo)
+		return
+	_morte_normal()
+
+func _morte_normal() -> void:
 	player.revive_in_city()
 	_load_home_city()
-	_flash("Voce morreu, perdeu 5%% do ouro e voltou para %s." % ("Valdoria" if current_map == "city_valdoria" else "Eldoria"))
+	var cidade := "Valdoria" if current_map == "city_valdoria" else "Eldoria"
+	if player.ultima_perda_niveis > 0:
+		_flash("Voce morreu: perdeu %d nivel(is), o xp e 5%% do ouro, e voltou para %s." % [player.ultima_perda_niveis, cidade])
+	else:
+		_flash("Voce morreu: perdeu o xp do nivel e 5%% do ouro, e voltou para %s." % cidade)

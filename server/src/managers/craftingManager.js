@@ -32,16 +32,20 @@ class CraftingManager {
       }
     }
 
-    for (const material of recipe.materials) {
-      const ok = await mmoRepo.removeInventoryItem(characterId, material.item_id, material.amount);
-      if (!ok) throw new Error(`Falha ao consumir material: ${material.item_id}`);
-    }
-
+    // ouro primeiro (se faltar, nao gasta material); material sai um a um e volta se algum faltar
     if (recipe.gold_cost > 0) {
       const paid = await mmoRepo.removeGold(characterId, recipe.gold_cost);
-      if (!paid) {
-        throw new Error("Ouro insuficiente para craft.");
+      if (!paid) throw new Error("Ouro insuficiente para craft.");
+    }
+    const gastos = [];
+    for (const material of recipe.materials) {
+      const ok = await mmoRepo.removeInventoryItem(characterId, material.item_id, material.amount);
+      if (!ok) {
+        for (const m of gastos) await mmoRepo.addInventoryItem(characterId, m.item_id, m.amount);
+        if (recipe.gold_cost > 0) await mmoRepo.addGold(characterId, recipe.gold_cost);
+        throw new Error(`Falha ao consumir material: ${material.item_id}`);
       }
+      gastos.push(material);
     }
 
     const roll = Math.random() * 100;

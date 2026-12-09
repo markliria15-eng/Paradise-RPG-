@@ -39,6 +39,7 @@ async function waitForDatabase() {
 
 async function main() {
   const app = express();
+  app.set("trust proxy", 1);  // Render fica na frente: req.ip vira o IP real do jogador (limite de login)
   app.use(helmet());
   app.use(compression());
   app.use(cors({ origin: config.clientOrigin }));
@@ -81,6 +82,7 @@ async function main() {
   app.get("/world/status", (_req, res) => {
     res.json({ ok: true, ...world.status() });
   });
+  app.locals.world = world;  // /auth/logout-all e /auth/change-password derrubam as conexoes da conta
   app.use("/auth", authRoutes);
 
   const server = http.createServer(app);

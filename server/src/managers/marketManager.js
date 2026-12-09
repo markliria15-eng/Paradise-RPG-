@@ -1,5 +1,6 @@
 const mmoRepo = require("../repositories/mmoRepository");
 const itemValue = require("../utils/itemValue");
+const config = require("../config");
 
 // Mercado entre jogadores (estilo Albion): cada jogador anuncia pelo preco que quiser; o jogo recomenda
 // o preco (mediana das ultimas vendas por unidade, ou o valor base de data/mercado.json) e o cliente
@@ -36,11 +37,14 @@ class MarketManager {
     quantity = Math.floor(Number(quantity));
     price = Math.floor(Number(price));
     if (!itemValue.itemExists(itemId)) throw new Error("Item desconhecido.");
-    if (!(quantity > 0) || !(price > 0)) throw new Error("Quantidade/preco invalidos.");
-    // Inventario online ainda nao e a fonte da verdade (o cliente guarda o inventario local):
-    // tira do inventario do servidor quando o item estiver la; senao confia no cliente.
-    // TODO(anti-cheat): exigir o item no inventario do servidor quando ele estiver sincronizado.
-    await mmoRepo.removeInventoryItem(sellerCharacterId, itemId, quantity).catch(() => false);
+    const lim = config.antiCheat;
+    if (!(quantity > 0) || !(price > 0) || quantity > lim.maxStack || price > lim.maxPrice) {
+      throw new Error("Quantidade/preco invalidos.");
+    }
+    // O item precisa estar no inventario do servidor: senao qualquer um anunciava (e vendia por ouro)
+    // um item que nao tem. Desligar (ANTI_CHEAT_STRICT_INVENTORY=false) so em teste local.
+    const tirou = await mmoRepo.removeInventoryItem(sellerCharacterId, itemId, quantity).catch(() => false);
+    if (!tirou && lim.strictInventory) throw new Error("Voce nao tem esse item (no servidor).");
     return mmoRepo.createListing({
       sellerCharacterId,
       itemId,
@@ -59,6 +63,7 @@ class MarketManager {
     }
     if (listing.status !== "active") throw new Error("Anuncio nao esta ativo.");
     await mmoRepo.closeListing(listingId, "cancelled");
+    await mmoRepo.addInventoryItem(Number(requesterCharacterId), listing.item_id, Number(listing.quantity));  // volta para o servidor
     return { listingId: Number(listing.id), itemId: listing.item_id, quantity: Number(listing.quantity) };
   }
 
@@ -76,6 +81,7 @@ class MarketManager {
       await mmoRepo.reopenListing(listing.id);
       throw new Error("Ouro insuficiente.");
     }
+    await mmoRepo.addInventoryItem(Number(buyerCharacterId), listing.item_id, Number(listing.quantity));
     const tax = Math.floor(Number(listing.price) * this.taxRate);
     const net = Number(listing.price) - tax;
     await mmoRepo.createPayout(Number(listing.seller_character_id), Number(listing.id), net);

@@ -420,6 +420,33 @@ func _testar_jogo() -> void:
 	_testar_sistemico(player)
 	_coletar_erros("sistemico")
 
+	# --- morte custa niveis (mesma conta do servidor) ---
+	var antes_morte := [player.get("level"), player.get("xp"), player.get("raw_ataque"), player.get("raw_defesa")]
+	player.set("level", 30)
+	player.set("xp", 500)
+	var perdeu: int = player.call("aplicar_penalidade_morte")
+	_checar(perdeu == 2 and int(player.get("level")) == 28 and int(player.get("xp")) == 0, "morrer no nivel 30 perde 2 niveis e o xp (perdeu %d, nivel %d)" % [perdeu, int(player.get("level"))])
+	player.set("level", antes_morte[0])
+	player.set("xp", antes_morte[1])
+	player.set("raw_ataque", antes_morte[2])
+	player.set("raw_defesa", antes_morte[3])
+	player.call("recalculate_equipment")
+
+	# --- fantasma (morte em evento de chefe/PvP): sem penalidade, espera, revive onde morreu ---
+	var nivel_f := int(player.get("level"))
+	var ouro_f := int(player.get("ouro"))
+	var onde_f: Vector2 = player.global_position
+	main.call("_entrar_fantasma", "evento")
+	var vida_f := int(player.get("vida"))
+	player.call("receive_damage", 50)
+	_checar(bool(player.get("fantasma")) and int(player.get("vida")) == vida_f, "morte no evento vira fantasma e fantasma nao apanha")
+	player.global_position = onde_f + Vector2(120, 0)
+	main.call("_reviver_fantasma")
+	_checar(bool(player.get("fantasma")), "fantasma nao revive antes da espera")
+	main.set("fantasma_libera_em", 0.0)
+	main.call("_reviver_fantasma")
+	_checar(not bool(player.get("fantasma")) and int(player.get("vida")) > 0 and player.global_position.distance_to(onde_f) < 1.0 and int(player.get("level")) == nivel_f and int(player.get("ouro")) == ouro_f, "revive onde morreu, sem perder nivel nem ouro")
+
 	# --- joystick de toque: toque de verdade (viewport.push_input), arrasta, anda e solta ---
 	var joy_centro: Vector2 = main.get("touch_move_center")
 	var joy_inicio: Vector2 = player.global_position

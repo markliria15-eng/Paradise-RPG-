@@ -740,6 +740,8 @@ func _collect_nearby_drops(delta: float) -> void:
 	var tree := get_tree()
 	if tree == null:
 		return
+	if player != null and player.fantasma:
+		return  # fantasma nao pega nada
 	for node in tree.get_nodes_in_group("drops"):
 		var drop := node as ItemDrop
 		if drop == null or not is_instance_valid(drop) or not drop.can_auto_collect():

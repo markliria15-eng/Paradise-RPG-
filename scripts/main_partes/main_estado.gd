@@ -329,6 +329,16 @@ const CAMERA_ZOOMS_ANTIGO := [0.84, 1.0, 1.16, 1.32]  # "zoom_index" dos layouts
 
 @onready var world: Node2D = $World
 @onready var ui: CanvasLayer = $UI
+# Fantasma (morte em evento de chefe ou PvP): sem penalidade, espera e revive onde morreu
+const FANTASMA_ESPERA_EVENTO := 120.0
+const FANTASMA_ESPERA_PVP := 60.0
+var fantasma_tipo := ""          # "", "evento" ou "pvp"
+var fantasma_libera_em := 0.0    # segundos (Time.get_ticks_msec) em que o reviver libera
+var fantasma_pos := Vector2.ZERO # onde morreu
+var fantasma_painel: PanelContainer
+var fantasma_texto: Label
+var fantasma_botao: Button
+var ultimo_dano_pvp_em := -100.0
 @onready var item_db: ItemDatabase = $ItemDatabase
 @onready var class_db: ClassDatabase = $ClassDatabase
 @onready var drop_system: DropSystem = $DropSystem

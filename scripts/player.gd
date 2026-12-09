@@ -8,6 +8,8 @@ signal message_requested(text: String)
 signal damage_taken(amount: int)
 signal healed(amount: int)
 signal died
+var ultima_perda_niveis := 0
+var fantasma := false  # morto em evento de chefe/PvP: anda e observa, nao luta nem apanha
 signal attack_requested(power: float, radius: float, skill_id: String)
 signal skill_area_requested(power: float, radius: float, skill_id: String)
 signal dash_requested(distance: float, skill_id: String)
@@ -339,7 +341,7 @@ func _apply_talents() -> void:
 						talent_dodge_cdr += v
 
 func can_dodge() -> bool:
-	return dodge_cooldown <= 0.0 and not is_dying and not is_stunned() and mana >= int(dodge_cfg.get("custo_mana", 8))
+	return not fantasma and dodge_cooldown <= 0.0 and not is_dying and not is_stunned() and mana >= int(dodge_cfg.get("custo_mana", 8))
 
 # Rolamento na direcao do movimento: alguns instantes sem levar dano
 func start_dodge() -> bool:
@@ -390,7 +392,7 @@ func _clear_stun() -> void:
 		stun_fx = null
 
 func basic_attack() -> void:
-	if not can_attack or is_stunned() or is_dying:
+	if fantasma or not can_attack or is_stunned() or is_dying:
 		return
 	if in_safe_zone:
 		message_requested.emit("Zona segura: ataques bloqueados perto dos portais.")
@@ -401,7 +403,7 @@ func basic_attack() -> void:
 
 func use_skill(index: int) -> void:
 	var skills: Array = class_data.get("skills", [])
-	if index >= skills.size() or is_stunned() or is_dying:
+	if fantasma or index >= skills.size() or is_stunned() or is_dying:
 		return
 	var skill: Dictionary = skills[index]
 	if in_safe_zone:
@@ -440,7 +442,7 @@ func get_attack_value() -> float:
 	return ataque * (1.0 + war_cry_bonus + hero_attack_bonus)
 
 func receive_damage(amount: int, poison_chance: float = 0.0, de_onde: Vector2 = Vector2.INF) -> void:
-	if is_dying or invuln_timer > 0.0:
+	if fantasma or is_dying or invuln_timer > 0.0:
 		return
 	var final_damage := amount
 	if shield_points > 0:
@@ -468,10 +470,11 @@ func receive_damage(amount: int, poison_chance: float = 0.0, de_onde: Vector2 = 
 		poison_timer = 5.0
 
 func _take_raw_damage(amount: int) -> void:
-	if amount <= 0 or is_dying:
+	if amount <= 0 or is_dying or fantasma:
 		return
-	# PROVISORIO (fase de testes): paradise/invencivel no project.godot deixa a vida infinita.
-	if bool(ProjectSettings.get_setting("paradise/invencivel", false)):
+	# PROVISORIO (fase de testes): paradise/invencivel no project.godot deixa a vida infinita,
+	# mas so no Godot de teste (debug); APK/EXE de verdade nunca fica invencivel.
+	if OS.is_debug_build() and bool(ProjectSettings.get_setting("paradise/invencivel", false)):
 		return
 	vida = max(0, vida - amount)
 	damage_taken.emit(amount)
@@ -493,7 +496,7 @@ func _start_death() -> void:
 	_play_action("death")
 
 func heal(amount: int) -> void:
-	if amount <= 0:
+	if amount <= 0 or fantasma:
 		return
 	var before := vida
 	vida = min(vida_max, vida + amount)
@@ -731,6 +734,29 @@ func _apply_companion_bonuses() -> void:
 	if companion_defense_pct > 0:
 		defesa += int(ceil(float(defesa) * companion_defense_pct))
 
+# Vira fantasma: sai da animacao de morte, fica translucido e anda (sem penalidade)
+func virar_fantasma() -> void:
+	_clear_stun()
+	is_dying = false
+	death_emitted = false
+	action_anim = ""
+	action_time = 0.0
+	poison_timer = 0.0
+	fantasma = true
+	vida = 0
+	modulate = Color(0.75, 0.88, 1.0, 0.45)
+	_update_health_bar()
+	stats_changed.emit()
+
+func sair_de_fantasma() -> void:
+	fantasma = false
+	modulate = Color.WHITE
+	vida = maxi(1, int(vida_max * 0.5))
+	mana = maxi(mana, int(mana_max * 0.5))
+	invuln_timer = 2.0  # uns instantes para se situar
+	_update_health_bar()
+	stats_changed.emit()
+
 func revive_in_city() -> void:
 	_clear_stun()
 	is_dying = false
@@ -738,10 +764,31 @@ func revive_in_city() -> void:
 	action_anim = ""
 	action_time = 0.0
 	ouro = int(ouro * 0.95)
+	ultima_perda_niveis = aplicar_penalidade_morte()
 	vida = int(vida_max * 0.5)
 	mana = int(mana_max * 0.5)
 	_update_health_bar()
 	stats_changed.emit()
+
+# Morrer custa niveis (a mesma conta do servidor, server/src/managers/antiCheatManager.js):
+# abaixo do nivel 5 so perde o xp do nivel atual; dali em diante perde 1 + nivel/25 niveis.
+# Isso tambem tira a graca de morrer de proposito para voltar para a cidade.
+static func niveis_perdidos_na_morte(nivel: int) -> int:
+	if nivel < 5:
+		return 0
+	return mini(nivel - 1, 1 + nivel / 25)
+
+func aplicar_penalidade_morte() -> int:
+	var perde := niveis_perdidos_na_morte(level)
+	for i in perde:
+		# desfaz o que gain_xp deu ao subir para este nivel
+		raw_ataque = maxi(1, raw_ataque - 1)
+		if level % 2 == 0:
+			raw_defesa = maxi(0, raw_defesa - 1)
+		level -= 1
+	xp = 0
+	recalculate_equipment()
+	return perde
 
 func to_save() -> Dictionary:
 	return {
