@@ -25,7 +25,7 @@ const GRADIENTE := "res://assets/atmosfera/ciclo_cores.tres"
 ## Quanto a cor do ciclo pesa (0 = desliga o efeito, 1 = total).
 @export_range(0.0, 1.0, 0.05) var intensidade := 1.0
 ## Filtro de cor do mundo (assets/shaders/filtro_cor.gdshader): menos saturado, interface intacta.
-@export var filtro_ativo := true
+@export var filtro_ativo := false  # 2026-12-29: o dono rejeitou o filtro (so esmaecia); volta a cor original
 @export_range(0.0, 1.5, 0.02) var filtro_saturacao := 0.62   # "natural com contraste" (2026-12-29)
 @export_range(0.5, 1.6, 0.02) var filtro_contraste := 1.22
 @export_range(0.0, 1.0, 0.02) var filtro_vinheta := 0.36

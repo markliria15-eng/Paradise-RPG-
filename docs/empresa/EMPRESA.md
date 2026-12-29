@@ -16,6 +16,17 @@ O que mata essa sensação:
 
 Cada ciclo tem que deixar o jogo visivelmente melhor e mais crível, nunca pior.
 
+**Lição de 2026-12-29: não esmaecer.** O dono rejeitou o filtro que tirava saturação: "só esmaeceu, antes estava melhor". O filtro está desligado (`filtro_ativo = false` em `day_night_cycle.gd`) e a cor original voltou. Realismo **não** vem de tirar cor da tela inteira. Vem de:
+- luz (manhã, tarde, noite e luz de tocha);
+- sombras de contato e sombras das árvores;
+- profundidade e camadas;
+- textura de chão com volume;
+- coisas se mexendo;
+- som;
+- trocar o desenho infantil pela arte nova (herói 3D, chão pintado).
+
+Qualquer mudança de cor da tela inteira só entra se o dono aprovar uma imagem de antes e depois.
+
 **Direção de arte escolhida pelo dono:** "natural com contraste".
 - Verde oliva, não verde-limão. Flores discretas.
 - Luz quente e sombra fria.

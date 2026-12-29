@@ -15,7 +15,7 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [vídeo] Números de dano 24/34 px, amarelo-claro, em leque. **feito (1)**
 - [vídeo] Tremida 4 a 14 com "soco" na direção do golpe; apanhar só um toque; pausa de 0,06 s; golpe em área com uma pausa só. **feito (1)**
 - [vídeo] Troca de mapa abrindo do preto, com o nome da região no meio. **feito (1)**
-- [cor] Filtro "natural com contraste": verde oliva, rosa contido, contraste 1,22, vinheta 0,36. **feito (1)**
+- [cor] Filtro "natural com contraste": verde oliva, rosa contido, contraste 1,22, vinheta 0,36. **REJEITADO pelo dono (só esmaeceu); filtro desligado e cor original de volta.** Não repetir: nada de tirar saturação da tela inteira.
 
 ## A fazer
 
@@ -32,6 +32,12 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 2. [qa] Verificar quadros quebrados: para cada sprite usado pelo herói (pele e camadas de equipamento) e pelos mobs ativos, achar pedaços soltos e cortes na borda da imagem (mão ou arma cortada). Usar `tools/mob_sprites/limpar_lascas.py` como base, só listando, sem corrigir.
 
 ### Gráfico, cor e luz
+2b. [cor] Realismo sem esmaecer: luz e sombra por objeto, nunca filtro que tira cor.
+   - sombra projetada das árvores e casas no chão (o sol de lado);
+   - luz quente de tocha e janela à noite;
+   - leve oclusão no pé de muros e árvores.
+
+   Provar com imagem de antes e depois e só aplicar com o ok do dono. (+0,6)
 3. [cor] Bloom leve para luzes e brilhos (2º sampler com mipmap no `filtro_cor.gdshader`). **Não confirmado** que funciona no Android (`gl_compatibility`): ter opção de desligar. (+0,3)
 4. [cor] Luz ambiente por mapa e hora (manhã dourada, meio-dia neutro, tarde laranja, noite azul) mais bem casada com o filtro novo; conferir o ciclo dia/noite inteiro. (+0,3)
 5. [vida] **Vento na grama e nas árvores:** shader `canvas_item` de balanço (vértice com seno pela posição no mundo, mais forte no topo do sprite) para árvores, arbustos e tufos dos mapas ativos; folhas caindo e pólen de dia, vaga-lumes à noite (`CPUParticles2D` preso à câmera, cerca de 25 partículas). (+0,6)
