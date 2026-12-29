@@ -47,6 +47,9 @@ var _rumo_cache := Vector2.ZERO
 var _papel := "perseguir"
 var _lod_tick := 0
 var _sep_cache := Vector2.ZERO
+var _rumo_atual := Vector2.ZERO
+static var _proxima_vaga := 0
+var _vaga := 0                     # lugar no anel (antes era id % 8, e os ids repetem o resto: varios no mesmo lugar)
 var pose_frame_time := 0.0  # pose de golpe de chefe (play_pose): tempo de cada quadro
 var is_targeted := false
 var base_defesa := 0
@@ -195,6 +198,14 @@ var charge_damage_mult := CHARGE_DAMAGE_MULT
 var charge_stun := CHARGE_STUN_SECONDS
 var charge_range_min := CHARGE_RANGE_MIN
 var charge_name := "Investida"
+var charge_range_max := CHARGE_RANGE_MAX
+var charge_tired := CHARGE_TIRED
+var charge_cd_base := CHARGE_COOLDOWN
+var charge_hit_radius := CHARGE_HIT_RADIUS
+# Javali comum (2026-12-29, pedido do dono): investida curta com a tira de corrida (run_*),
+# em vez de so encostar. Usa a mesma maquina da investida do chefe, com numeros menores e sem atordoar.
+var investida_curta := false
+var _ataque_e_corrida := false
 # Golpes proprios de cada chefe (data/game_rules.json -> "chefes") e invocacao de lacaios pelo main
 var boss_skills: BossSkills
 var summon_callback: Callable
@@ -227,6 +238,22 @@ func setup(name_value: String, data: Dictionary, player: Player) -> void:
 	_fuga_restante = 2.4
 	_desvio_lado = 1.0 if randf() < 0.5 else -1.0
 	_lod_tick = int(get_instance_id() % 3)
+	_vaga = _proxima_vaga
+	_proxima_vaga = (_proxima_vaga + 3) % 8  # pula 3: vizinhos de spawn ficam em lados diferentes
+	investida_curta = not boss and name_value.begins_with("Javali")
+	if investida_curta:
+		charge_name = "Investida do Javali"
+		charge_speed = 520.0
+		charge_windup = 0.5
+		charge_duration = 0.32
+		charge_damage_mult = 1.4
+		charge_stun = 0.0
+		charge_range_min = 70.0
+		charge_range_max = 190.0
+		charge_tired = 0.6
+		charge_cd_base = 3.2
+		charge_hit_radius = 54.0
+		charge_cooldown = randf_range(1.0, 2.5)
 	if boss:
 		var boss_config := BossSkills.config_for(name_value)
 		if not boss_config.is_empty():
@@ -308,6 +335,10 @@ func _physics_process(delta: float) -> void:
 		_update_visual_animation(delta)
 		z_index = clampi(int(global_position.y), -1024, 1024)
 		return
+	if investida_curta and (not charge_state.is_empty() or (_papel == "atacar" and _tem_ficha() and _golpe_timer <= 0.0)):
+		if _update_charge(delta):
+			z_index = clampi(int(global_position.y), -1024, 1024)
+			return
 	if boss and _update_boss(delta):
 		if visual_attack_timer > 0.0:
 			_update_visual_animation(delta)
@@ -325,8 +356,8 @@ func _physics_process(delta: float) -> void:
 		_ficha_espera -= delta
 	if distance > 220.0 and _ficha_chave != 0:
 		_soltar_ficha()
-	if distance < 320 and (distance > 34.0 * body_reach or _papel == "cercar" or _papel == "recuar"):
-		var rumo := _decidir_rumo(distance, delta)
+	if distance < 320 and _decidir_e_mover(distance, delta):
+		var rumo := _rumo_atual
 		# LOD: a checagem de obstaculo e a separacao (as partes caras) rodam 1 quadro em 3
 		if _lod_tick % 3 == 0 or _rumo_cache == Vector2.ZERO:
 			_rumo_cache = _desviar(rumo)
@@ -382,9 +413,11 @@ func _separacao() -> Vector2:
 			continue
 		var d: Vector2 = global_position - (o as Node2D).global_position
 		var l := d.length()
-		if l > 0.01 and l < 52.0:
-			sep += d / l * (1.0 - l / 52.0)
-	return sep * 0.9
+		if l > 0.01 and l < 64.0:
+			sep += d / l * (1.0 - l / 64.0)
+		elif l <= 0.01:
+			sep += Vector2.from_angle(float(_vaga) * TAU / 8.0 + 0.2)  # em cima do outro: sai para um lado fixo
+	return sep * 1.2
 
 # aviso do golpe: fica vermelho, recua e um arco vermelho aparece no chao na direcao do heroi
 func _avisar_golpe() -> void:
@@ -442,7 +475,7 @@ func _update_charge(delta: float) -> bool:
 	match charge_state:
 		"":
 			charge_cooldown -= delta
-			if charge_cooldown > 0.0 or distance > CHARGE_RANGE_MAX:
+			if charge_cooldown > 0.0 or distance > charge_range_max:
 				return false
 			if distance < charge_range_min:
 				# Colado no jogador: recua alguns passos para ganhar distancia.
@@ -450,7 +483,7 @@ func _update_charge(delta: float) -> bool:
 				charge_timer = 0.9
 				return true
 			charge_state = "windup"
-			charge_timer = CHARGE_WINDUP
+			charge_timer = charge_windup * (Dificuldade.mult_aviso() if investida_curta else 1.0)
 			charge_dir = global_position.direction_to(target.global_position)
 			_show_charge_marker()
 			velocity = Vector2.ZERO
@@ -492,19 +525,21 @@ func _update_charge(delta: float) -> bool:
 			if obstacle_checker.is_valid() and bool(obstacle_checker.call(global_position)):
 				global_position = previous_position
 				charge_timer = 0.0
-			if not charge_hit_done and global_position.distance_to(target.global_position) <= CHARGE_HIT_RADIUS:
+			if not charge_hit_done and global_position.distance_to(target.global_position) <= charge_hit_radius:
 				charge_hit_done = true
 				var damage := CombatSystem.physical_damage(int(round(ataque * charge_damage_mult)), target.defesa)
 				_prepare_special_visual()
 				target.last_hit = {"golpe": charge_name, "de": enemy_name}
 				target.receive_damage(damage, poison_chance, global_position)
-				if target.has_method("apply_stun"):
+				if charge_stun > 0.0 and target.has_method("apply_stun"):
 					target.apply_stun(charge_stun)
-				CombatJuice.shake(get_viewport().get_camera_2d(), 9.0, 0.3)
+				CombatJuice.shake(get_viewport().get_camera_2d(), 9.0 if boss else 4.0, 0.3 if boss else 0.18)
+				if investida_curta:
+					charge_timer = minf(charge_timer, 0.06)  # acertou: freia logo depois do tranco
 			_update_visual_animation(delta)
 			if charge_timer <= 0.0:
 				charge_state = "tired"
-				charge_timer = CHARGE_TIRED
+				charge_timer = charge_tired
 				_remove_charge_marker()
 			return true
 		"tired":
@@ -515,8 +550,10 @@ func _update_charge(delta: float) -> bool:
 				sprite.modulate = Color(0.72, 0.8, 1.0, 1.0)
 			if charge_timer <= 0.0:
 				charge_state = ""
-				charge_cooldown = CHARGE_COOLDOWN * (BOSS_ENRAGED_CHARGE_COOLDOWN_MULT if _is_enraged() else 1.0)
+				charge_cooldown = charge_cd_base * (BOSS_ENRAGED_CHARGE_COOLDOWN_MULT if _is_enraged() else 1.0)
 				sprite.modulate = _rest_modulate()
+				if investida_curta:
+					_soltar_ficha(0.6)  # investiu: passa a vez
 			return true
 	return false
 
@@ -553,7 +590,7 @@ func _cancel_charge() -> void:
 	if charge_state.is_empty():
 		return
 	charge_state = ""
-	charge_cooldown = CHARGE_COOLDOWN * 0.5
+	charge_cooldown = charge_cd_base * 0.5
 	_remove_charge_marker()
 	if sprite != null:
 		sprite.modulate = _rest_modulate()
@@ -564,7 +601,7 @@ func _show_charge_marker() -> void:
 	if world == null:
 		return
 	var length := charge_speed * charge_duration + 40.0
-	var half := CHARGE_HIT_RADIUS * 0.55
+	var half := charge_hit_radius * 0.55
 	charge_marker = Polygon2D.new()
 	charge_marker.polygon = PackedVector2Array([Vector2(0, -half), Vector2(length, -half), Vector2(length + 30.0, 0), Vector2(length, half), Vector2(0, half)])
 	charge_marker.color = Color(1.0, 0.08, 0.04, 0.0)
@@ -774,6 +811,12 @@ func _update_visual_animation(delta: float) -> void:
 	if not attack_frames.is_empty():
 		frames = attack_frames
 		state = "attack"
+	var correndo := charge_state == "dash" and not directional_frames.is_empty()
+	if correndo:
+		var corrida := _packed_frames_facing("run")
+		if not corrida.is_empty():
+			frames = corrida
+			state = "move"
 	if frames.is_empty():
 		return
 	var direction := "side" if visual_side_only else _visual_direction_from_velocity()
@@ -787,7 +830,7 @@ func _update_visual_animation(delta: float) -> void:
 	elif not directional_frames.is_empty():
 		sprite.flip_h = visual_flip_from_left
 	var attack_delay := pose_frame_time if pose_frame_time > 0.0 else ATTACK_FRAME_TIME
-	var delay := attack_delay if state == "attack" else (0.12 if moving else 0.42)
+	var delay := attack_delay if state == "attack" else (0.05 if correndo else (0.12 if moving else 0.42))
 	visual_frame_timer += delta
 	if visual_frame_timer >= delay:
 		visual_frame_timer = 0.0
@@ -796,7 +839,7 @@ func _update_visual_animation(delta: float) -> void:
 		else:
 			visual_frame_index = (visual_frame_index + 1) % frames.size()
 	sprite.texture = frames[visual_frame_index % frames.size()]
-	var ajuste := _ajuste_da_tira(frames) if state == "move" else Vector2(1.0, 0.0)
+	var ajuste := _ajuste_da_tira(frames) if (state == "move" or (state == "attack" and _ataque_e_corrida)) else Vector2(1.0, 0.0)
 	var movement_offset := Vector2(0.0, ajuste.y)
 	var movement_scale := Vector2.ONE
 	if moving and frames.size() < 2:
@@ -901,9 +944,15 @@ func play_pose(frames: Array, duration: float) -> void:
 	visual_animation_key = ""
 
 func _attack_frames() -> Array:
+	_ataque_e_corrida = false
 	if not special_attack_frames.is_empty():
 		return special_attack_frames
-	return _packed_frames_facing("attack")
+	var golpe := _packed_frames_facing("attack")
+	if golpe.is_empty():
+		# mob sem tira de ataque (javali): o bote usa a tira de corrida
+		golpe = _packed_frames_facing("run")
+		_ataque_e_corrida = not golpe.is_empty()
+	return golpe
 
 func _death_frames() -> Array:
 	if visual_asset in DEATH_ANIM_BLOCKLIST:
@@ -1052,11 +1101,17 @@ func _soltar_golpe(distance: float) -> void:
 
 # ---- Comportamento (arvore de decisao) ----
 
+# Decide o papel TODO quadro (antes, colado no heroi o papel ficava velho: sem ficha e parado para sempre).
+# Devolve false so quando ja esta colado no heroi com a ficha (fica parado batendo).
+func _decidir_e_mover(distance: float, delta: float) -> bool:
+	_rumo_atual = _decidir_rumo(distance, delta)
+	return not (_papel == "atacar" and distance <= 34.0 * body_reach)
+
 func _decidir_rumo(distance: float, delta: float) -> Vector2:
 	var heroi := target.global_position
 	if boss:
 		_papel = "atacar"
-		var vaga_chefe := heroi + Vector2.from_angle(float(get_instance_id() % 8) * TAU / 8.0) * 38.0
+		var vaga_chefe := heroi + Vector2.from_angle(float(_vaga) * TAU / 8.0) * 38.0
 		return global_position.direction_to(vaga_chefe if distance < 110.0 else heroi)
 	# 1. recuar: com pouca vida, os covardes fogem por um tempo (uma vez so) e depois voltam
 	if _covarde and _fuga_restante > 0.0 and vida * 4 <= vida_max:
@@ -1069,11 +1124,17 @@ func _decidir_rumo(distance: float, delta: float) -> Vector2:
 	if distance < 150.0:
 		if _pegar_ficha():
 			_papel = "atacar"
-			var vaga := heroi + Vector2.from_angle(float(get_instance_id() % 8) * TAU / 8.0) * 38.0
+			var vaga := heroi + Vector2.from_angle(float(_vaga) * TAU / 8.0) * 38.0
 			return global_position.direction_to(vaga if distance < 110.0 else heroi)
 		_papel = "cercar"
-		var angulo := heroi.direction_to(global_position).angle() + _desvio_lado * 0.55
-		return global_position.direction_to(heroi + Vector2.from_angle(angulo) * 96.0)
+		# cada um tem a sua vaga no anel de fora (8 vagas), e o anel gira devagar: espalha em volta
+		# do heroi em vez de juntar todos no mesmo lado
+		var giro := float(Time.get_ticks_msec()) * 0.00025 * _desvio_lado
+		var angulo := float(_vaga) * TAU / 8.0 + giro
+		var ponto := heroi + Vector2.from_angle(angulo) * 100.0
+		if global_position.distance_to(ponto) < 10.0:
+			return Vector2.ZERO
+		return global_position.direction_to(ponto)
 	# 3. longe: persegue mirando onde o heroi vai estar
 	_papel = "perseguir"
 	var adiante := clampf(distance / 300.0, 0.0, 0.45)

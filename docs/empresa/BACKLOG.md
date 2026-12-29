@@ -24,6 +24,8 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [mobs] **Dificuldade adaptativa** (`scripts/dificuldade_adaptativa.gd`): janelas de 30 s; só mexe em fichas, tempo do aviso (±25%) e intervalo (±20%), nunca em vida, dano, XP ou drop (o servidor manda nisso). **feito (1b)**
 - [vídeo] **Game feel:** ataque apertado até 0,22 s antes da recarga acabar fica guardado e sai sozinho. **feito (1b)**
 - [desempenho] **Object pooling + LOD:** faíscas (GPUParticles2D) e números de dano reaproveitados (pool no `world`, até 24); separação e checagem de obstáculo dos monstros 1 quadro em 3. **feito (1b)**
+- [mobs] **Javali com investida** (pedido do dono): Javali Selvagem e Bruto recuam, piscam vermelho com a faixa no chão (0,5 s) e investem 520 px/s por até 0,32 s com a tira `run_*`, 1,4× de dano e sem atordoar; recarga 3,2 s; só quem tem ficha investe. O bote comum usa a tira de corrida (o javali não tem tira de ataque). **feito (1b)**
+- [mobs] Correções: papel decidido todo quadro (colado no herói sem ficha ficava parado para sempre); vaga no anel por contador (o `id % 8` repetia e juntava vários no mesmo lugar); separação 64 px.
 - Teste automático: +6 checagens (66 OK). Gravação: `tests/empresa/demo_cinco_tecnicas.tscn` (etiquetas de papel só na gravação).
 
 ## Pesquisa do dono (reels de 2026-12-29), ver `referencia_reel.md`
