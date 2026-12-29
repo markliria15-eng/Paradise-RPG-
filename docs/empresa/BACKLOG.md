@@ -25,6 +25,7 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [vídeo] **Game feel:** ataque apertado até 0,22 s antes da recarga acabar fica guardado e sai sozinho. **feito (1b)**
 - [desempenho] **Object pooling + LOD:** faíscas (GPUParticles2D) e números de dano reaproveitados (pool no `world`, até 24); separação e checagem de obstáculo dos monstros 1 quadro em 3. **feito (1b)**
 - [mobs] **Javali com investida** (pedido do dono): Javali Selvagem e Bruto recuam, piscam vermelho com a faixa no chão (0,5 s) e investem 520 px/s por até 0,32 s com a tira `run_*`, 1,4× de dano e sem atordoar; recarga 3,2 s; só quem tem ficha investe. O bote comum usa a tira de corrida (o javali não tem tira de ataque). **feito (1b)**
+- [gráfico] **Mão da espada** (dono: "mão invertida"): a arte só tem o lado esquerdo com a espada na mão da frente; virado para a esquerda isso era a mão esquerda. Agora, virado para a esquerda, a camada da arma vai atrás do corpo (6 px para trás, 2 px acima, 18% mais escura) e a mão da frente fica aberta (`player.gd::_compor_equip`, `mao_de_tras`, só Guerreiro). Virado para a direita e de frente/costas não mudou. **feito (1b)**
 - [mobs] Correções: papel decidido todo quadro (colado no herói sem ficha ficava parado para sempre); vaga no anel por contador (o `id % 8` repetia e juntava vários no mesmo lugar); separação 64 px.
 - Teste automático: +6 checagens (66 OK). Gravação: `tests/empresa/demo_cinco_tecnicas.tscn` (etiquetas de papel só na gravação).
 

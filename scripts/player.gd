@@ -108,6 +108,7 @@ var action_frame_cache: Dictionary = {}
 # espaco; peca sem desenho proprio usa as camadas da armadura de sempre "_base") e por fim escudo e arma
 # (armas/<material>/). Espaco vazio = pele a mostra. Ver _compor_equip e tools/equip_visual/.
 const EQUIP_VISUAL_ROOT := "res://assets/sprites/equip_visual"
+const MAO_DE_TRAS_DESLOCA := Vector2i(6, -2)  # espada na mao de tras (virado para a esquerda): para tras e um pouco acima
 const EQUIP_VISUAL_SETS := {"Set de Ouro": "ouro"}
 const EQUIP_VISUAL_PELE := "pele"  # roupa de baixo, maos vazias
 const EQUIP_VISUAL_BASE := "_base"  # armadura de sempre da classe (item sem desenho proprio)
@@ -1254,6 +1255,10 @@ func _textura_com_equip(path: String, flip_h: bool) -> Array:
 	var arq := path.get_file()
 	if folder.is_empty() or not arq.begins_with(folder + "_") or not _tem_pele():
 		return [load(path), flip_h]
+	# Arte so tem o lado esquerdo, e nela a espada fica na mao da frente (a esquerda). Virado para a
+	# direita (esquerdo espelhado) isso vira a mao direita, certo; virado para a esquerda de verdade a
+	# espada ia na mao esquerda ("mao invertida", 2026-12-29). Ai a espada vai para a mao de tras.
+	var mao_de_tras := folder == "guerreiro" and arq.contains("_left")
 	# as camadas so tem o lado esquerdo: virado para a direita, usa o esquerdo espelhado
 	if arq.contains("_right"):
 		var esq := arq.replace("_right", "_left")
@@ -1266,9 +1271,9 @@ func _textura_com_equip(path: String, flip_h: bool) -> Array:
 	var cab := _cabeca_visivel()
 	if cab.is_empty() and visual_tronco.is_empty() and visual_pernas.is_empty() and visual_arma.is_empty() and visual_escudo.is_empty():
 		return [load(pele), flip_h]
-	var chave := "%s|%s|%s|%s|%s|%s" % [arq, cab, visual_tronco, visual_pernas, visual_arma, visual_escudo]
+	var chave := "%s|%s|%s|%s|%s|%s|%s" % [arq, cab, visual_tronco, visual_pernas, visual_arma, visual_escudo, mao_de_tras]
 	if not _equip_tex_cache.has(chave):
-		_equip_tex_cache[chave] = _compor_equip(folder, arq, cab, visual_tronco, visual_pernas, visual_arma, visual_escudo)
+		_equip_tex_cache[chave] = _compor_equip(folder, arq, cab, visual_tronco, visual_pernas, visual_arma, visual_escudo, mao_de_tras)
 	return [_equip_tex_cache[chave], flip_h]
 
 func _equip_img(path: String) -> Image:
@@ -1289,11 +1294,26 @@ func _equip_img(path: String) -> Image:
 	return img
 
 # Monta o quadro: corpo de roupa de baixo (menos as partes trocadas pelas pecas) -> capa -> pernas -> tronco -> cabeca -> escudo -> arma. Cada camada so tem os pixels da peca.
-func _compor_equip(folder: String, arq: String, cab: String, tro: String, per: String, arma: String, escudo: String) -> Texture2D:
+func _compor_equip(folder: String, arq: String, cab: String, tro: String, per: String, arma: String, escudo: String, mao_de_tras: bool = false) -> Texture2D:
 	var pele := _equip_img("%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, EQUIP_VISUAL_PELE, arq])
 	if pele == null:
 		return load("%s/%s/%s/%s" % [EQUIP_VISUAL_ROOT, folder, EQUIP_VISUAL_PELE, arq])
 	var out := Image.create_empty(pele.get_width(), pele.get_height(), false, Image.FORMAT_RGBA8)
+	var arma_atras := mao_de_tras and not arma.is_empty()
+	if arma_atras:
+		# espada na mao de tras: a camada da arma vai ATRAS do corpo, um pouco para tras e mais escura
+		# (fica na sombra do corpo); a mao da frente continua aberta
+		var img_arma := _equip_img("%s/%s/armas/%s/arma/%s" % [EQUIP_VISUAL_ROOT, folder, arma, arq])
+		if img_arma == null:
+			img_arma = _equip_img("%s/%s/armas/padrao/arma/%s" % [EQUIP_VISUAL_ROOT, folder, arq])
+		if img_arma != null and img_arma.get_size() == out.get_size():
+			var atras := img_arma.duplicate() as Image
+			for y in atras.get_height():
+				for x in atras.get_width():
+					var c := atras.get_pixel(x, y)
+					if c.a > 0.0:
+						atras.set_pixel(x, y, Color(c.r * 0.82, c.g * 0.82, c.b * 0.82, c.a))
+			out.blend_rect(atras, Rect2i(Vector2i.ZERO, atras.get_size()), MAO_DE_TRAS_DESLOCA)
 	# a capa recortada so tem o que aparece (o corpo ja a cobria no desenho), entao vai por cima do corpo
 	out.blend_rect(pele, Rect2i(Vector2i.ZERO, pele.get_size()), Vector2i.ZERO)
 	# a peca TROCA a parte do corpo: apaga o pe/perna/braco/cabelo que ela cobre (sem sobrepor)
@@ -1304,7 +1324,7 @@ func _compor_equip(folder: String, arq: String, cab: String, tro: String, per: S
 	_equip_camada(out, folder, per, "pernas", arq)
 	_equip_camada(out, folder, tro, "tronco", arq)
 	_equip_camada(out, folder, cab, "cabeca", arq)
-	if not arma.is_empty():
+	if not arma.is_empty() and not arma_atras:
 		# com arma, a mao aberta do corpo sai: a camada da arma traz a mao fechada em volta do cabo
 		# (tools/equip_visual/mao_na_arma.py)
 		var mao := _equip_img("%s/%s/mao_arma_apaga/%s" % [EQUIP_VISUAL_ROOT, folder, arq])
@@ -1313,7 +1333,7 @@ func _compor_equip(folder: String, arq: String, cab: String, tro: String, per: S
 			out.blit_rect_mask(vazio, mao, Rect2i(Vector2i.ZERO, out.get_size()), Vector2i.ZERO)
 	if not escudo.is_empty():
 		_equip_camada(out, folder, "armas/" + escudo, "escudo", arq)
-	if not arma.is_empty():
+	if not arma.is_empty() and not arma_atras:
 		_equip_camada(out, folder, "armas/" + arma, "arma", arq)
 	return ImageTexture.create_from_image(out)
 
