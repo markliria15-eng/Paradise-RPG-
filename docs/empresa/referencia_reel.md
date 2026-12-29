@@ -30,3 +30,17 @@ Os 10 pontos que ela sugere copiar:
 8. HUD elegante;
 9. pet companheiro ativo;
 10. voz e SFX encorpados com passos por superfície.
+
+
+## Reels de técnicas enviados pelo dono em 2026-12-29 (vistos no navegador, sem crédito)
+
+Lição comum: não pedir "deixa realista"; dar o nome técnico de cada camada, uma por vez.
+- DhgBDPFoxfj, Dhc1xVjyRaA (mesma lista de 12): ruído procedural, mapa de normais, rugosidade, oclusão de ambiente, céu HDRI, sombras suaves, reflexo planar, dispersão de luz, partículas, luz volumétrica, desfoque de movimento, correção de cor. A correção de cor do rally **mantém o carro verde saturado**: contraste e temperatura, não tirar cor.
+- DhdfuULBVOs (piratas): ondas de Gerstner, flutuação, espuma nas cristas, PBR, tecido, instanciamento, absorção pela profundidade, nuvem ray marching, chuva GPU, raio fractal, fratura Voronoi, cinemática inversa.
+- DhgH3p0AoPw (herói voando): geometria procedural, personagem com esqueleto, capa com tecido, PBR, neblina volumétrica, chuva, chão molhado refletindo as luzes.
+- DhiF8gYhTMB (floresta, 7 passos; 5 a 7 escondidos): formas de verdade, materiais, luz do céu com sombras macias, névoa em camadas ("cada camada some um pouco").
+- Dhik1XyKUs5 (pipeline 3D): Blender MCP, skill com o manual do processo, retopologia, meshoptimizer/glTF Transform, PBR completo, só modelos com licença para jogo.
+- DhRFJQ0B5Ef: alternativa aberta ao Higgsfield (ComfyUI, FLUX, Colab). Para divulgação, não para o jogo. "Grátis" não confirmado.
+- Dhe_yZ9RY1v (som): sons reais do Openverse com licença, lista segundo a segundo, cada som no quadro do evento.
+- DhdQWISRXGr (10 repositórios): Jolt, Terrain3D, Effekseer, Voxel Tools, Recast; os outros 5 escondidos. Para o Paradise 2D só o Effekseer (efeitos) interessa, e instalar exige ok do dono.
+- DhhEDQYqKc_ (5 técnicas): game feel, câmera dinâmica, árvore de comportamento, dificuldade adaptativa, object pooling + LOD. **Feito no ciclo 1b.**

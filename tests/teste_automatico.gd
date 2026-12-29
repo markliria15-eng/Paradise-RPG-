@@ -416,6 +416,10 @@ func _testar_jogo() -> void:
 	_checar(pet != null and is_instance_valid(pet) and (pet as Node2D).is_visible_in_tree(), "pet aparece seguindo o heroi (equipado: %s)" % str(main.call("_current_equipped_pet_code")))
 	_coletar_erros("pet")
 
+	# --- 5 tecnicas (camera dinamica, comportamento, dificuldade adaptativa, game feel, pooling) ---
+	await _testar_cinco_tecnicas(player)
+	_coletar_erros("cinco tecnicas")
+
 	# --- sistemico (Bloco 1): agua + raio, fogo na grama e agua apagando, gelo no lago ---
 	_testar_sistemico(player)
 	_coletar_erros("sistemico")
@@ -649,6 +653,74 @@ func _testar_jogo() -> void:
 		var fechou := not bool(main.get("side_menu_visible"))
 		_checar(abriu and fechou, "toque no MENU: abre (%s) e fecha (%s) com um toque cada" % [_sim(abriu), _sim(fechou)])
 		_coletar_erros("toque")
+
+
+func _testar_cinco_tecnicas(player: Node2D) -> void:
+	var cam_din := main.get_node_or_null("CameraDinamica")
+	var dif := main.get_node_or_null("DificuldadeAdaptativa")
+	_checar(cam_din != null and dif != null, "camera dinamica e dificuldade adaptativa ligadas ao heroi")
+	# camera: andando, ela vai um pouco para a frente do heroi
+	var cam: Camera2D = main.get("player_camera")
+	Input.action_press("move_right")
+	await _esperar(0.9)
+	var frente := cam.position.x
+	Input.action_release("move_right")
+	_checar(frente > 8.0, "camera olha para onde o heroi anda (%.0f px a frente)" % frente)
+	# dificuldade: passeando sobe, morrendo desce, sempre dentro dos limites
+	var D = load("res://scripts/dificuldade_adaptativa.gd")
+	var nivel0: float = D.nivel
+	D.nivel = 0.0
+	D.avaliar_janela(0.05, 6)
+	var subiu: float = D.nivel
+	D.registrar_morte()
+	var desceu: float = D.nivel
+	var fichas: int = D.fichas_de_ataque()
+	_checar(subiu > 0.0 and desceu < subiu and fichas >= 2 and fichas <= 4 and D.mult_aviso() > 0.8 and D.mult_aviso() < 1.2,
+		"dificuldade adaptativa: sobe passeando (%.2f), desce ao morrer (%.2f), %d fichas" % [subiu, desceu, fichas])
+	D.nivel = 0.0
+	fichas = D.fichas_de_ataque()
+	# comportamento: com 6 monstros em volta, no maximo N atacam ao mesmo tempo e os outros cercam
+	var vida0 := [int(player.get("vida")), int(player.get("vida_max"))]
+	player.set("vida_max", 999999)
+	player.set("vida", 999999)
+	var mobs: Array = []
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and not bool(e.get("boss")) and mobs.size() < 6:
+			mobs.append(e)
+	for i in mobs.size():
+		(mobs[i] as Node2D).global_position = player.global_position + Vector2.from_angle(TAU * i / mobs.size()) * 120.0
+	await _esperar(2.0)
+	var atacando := 0
+	var cercando := 0
+	for e in mobs:
+		if is_instance_valid(e):
+			if bool(e.call("_tem_ficha")):
+				atacando += 1
+			elif str(e.get("_papel")) == "cercar":
+				cercando += 1
+	_checar(mobs.size() < 3 or (atacando >= 1 and atacando <= fichas and cercando >= 1),
+		"monstros revezam: %d de %d atacam (max %d), %d cercam esperando a vez" % [atacando, mobs.size(), fichas, cercando])
+	for e in mobs:
+		if is_instance_valid(e):
+			(e as Node2D).global_position += ((e as Node2D).global_position - player.global_position).normalized() * 900.0
+	player.set("vida_max", vida0[1])
+	player.set("vida", vida0[0])
+	D.nivel = nivel0
+	# game feel: apertar ataque durante a recarga guarda o golpe
+	player.set("can_attack", false)
+	player.call("basic_attack")
+	var guardou := int(player.get("_ataque_guardado_ate")) > Time.get_ticks_msec()
+	player.set("can_attack", true)
+	player.set("_ataque_guardado_ate", 0)
+	_checar(guardou, "ataque apertado na recarga fica guardado e sai na hora certa")
+	# pooling: numero de dano volta para o pool e e reaproveitado
+	var world: Node = main.get("world")
+	HitFeedback.numero(world, player.global_position, "-1", Color.WHITE)
+	HitFeedback.particulas(world, player.global_position, player.global_position + Vector2.LEFT, 0.5)
+	await _esperar(1.4)
+	var livres_n: int = (world.get_meta("_hf_pool_numeros") as Array).size() if world.has_meta("_hf_pool_numeros") else 0
+	var livres_f: int = (world.get_meta("_hf_pool_faiscas") as Array).size() if world.has_meta("_hf_pool_faiscas") else 0
+	_checar(livres_n >= 1 and livres_f >= 1, "pool: numeros (%d) e faiscas (%d) voltam para reuso" % [livres_n, livres_f])
 
 
 func _testar_sistemico(player: Node2D) -> void:

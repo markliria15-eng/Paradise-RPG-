@@ -29,6 +29,24 @@ var _golpe_timer := 0.0
 var _bote := Vector2.ZERO          # recuo no aviso / bote no golpe (so visual)
 var _info_ate_ms := 0              # nome e barra aparecem por 3 s depois de levar dano
 var _golpe_dano := 0
+
+# Comportamento (reel das 5 tecnicas, 2026-12-29): arvore de decisao simples por monstro comum.
+#   recuar   -> com pouca vida, alguns fogem um pouco (uma vez so) e depois voltam
+#   atacar   -> so quem tem "ficha" chega no heroi e bate (2 a 4 fichas, pela dificuldade adaptativa)
+#   cercar   -> sem ficha, fica no anel de fora andando de lado e esperando a vez
+#   perseguir-> longe, mira onde o heroi VAI estar (antecipa o movimento)
+# e em todos: desvia de obstaculo tentando angulos para o lado em vez de travar na parede.
+const Dificuldade := preload("res://scripts/dificuldade_adaptativa.gd")
+static var _fichas := {}           # id do alvo -> monstros que podem atacar agora
+var _ficha_chave := 0
+var _ficha_espera := 0.0
+var _covarde := false
+var _fuga_restante := 0.0
+var _desvio_lado := 1.0
+var _rumo_cache := Vector2.ZERO
+var _papel := "perseguir"
+var _lod_tick := 0
+var _sep_cache := Vector2.ZERO
 var pose_frame_time := 0.0  # pose de golpe de chefe (play_pose): tempo de cada quadro
 var is_targeted := false
 var base_defesa := 0
@@ -205,6 +223,10 @@ func setup(name_value: String, data: Dictionary, player: Player) -> void:
 	speed = float(data.get("speed", 90))
 	poison_chance = float(data.get("poison_chance", 0.0))
 	boss = bool(data.get("boss", false))
+	_covarde = not boss and randf() < 0.35
+	_fuga_restante = 2.4
+	_desvio_lado = 1.0 if randf() < 0.5 else -1.0
+	_lod_tick = int(get_instance_id() % 3)
 	if boss:
 		var boss_config := BossSkills.config_for(name_value)
 		if not boss_config.is_empty():
@@ -298,11 +320,27 @@ func _physics_process(delta: float) -> void:
 	label.visible = is_targeted or boss
 	health_bar.visible = is_targeted or boss or recente
 	_bote = _bote.move_toward(Vector2.ZERO, 90.0 * delta)
-	if distance < 320 and distance > 34.0 * body_reach:
-		# cerca em vez de empilhar: cada monstro mira um lugar no anel em volta do heroi
-		var vaga := target.global_position + Vector2.from_angle(float(get_instance_id() % 8) * TAU / 8.0) * 38.0
-		var rumo := global_position.direction_to(vaga if distance < 110.0 else target.global_position)
-		velocity = Sistemico.mover(self, velocity, (rumo + _separacao()) .normalized() * speed * slow_multiplier, delta)
+	_lod_tick += 1
+	if _ficha_espera > 0.0:
+		_ficha_espera -= delta
+	if distance > 220.0 and _ficha_chave != 0:
+		_soltar_ficha()
+	if distance < 320 and (distance > 34.0 * body_reach or _papel == "cercar" or _papel == "recuar"):
+		var rumo := _decidir_rumo(distance, delta)
+		# LOD: a checagem de obstaculo e a separacao (as partes caras) rodam 1 quadro em 3
+		if _lod_tick % 3 == 0 or _rumo_cache == Vector2.ZERO:
+			_rumo_cache = _desviar(rumo)
+			_sep_cache = _separacao()
+		elif rumo.dot(_rumo_cache) < 0.5:
+			_rumo_cache = _desviar(rumo)
+		rumo = _rumo_cache
+		var ritmo := 1.0
+		match _papel:
+			"cercar":
+				ritmo = 0.6
+			"recuar":
+				ritmo = 1.15
+		velocity = Sistemico.mover(self, velocity, (rumo + _sep_cache).normalized() * speed * slow_multiplier * ritmo, delta) if rumo != Vector2.ZERO else velocity.move_toward(Vector2.ZERO, speed * 8.0 * delta)
 		if Sistemico.fogo_na_frente(self, rumo):
 			velocity = Vector2.ZERO  # nao entra no fogo; espera ele apagar
 		var previous_position := global_position
@@ -310,6 +348,8 @@ func _physics_process(delta: float) -> void:
 		if obstacle_checker.is_valid() and bool(obstacle_checker.call(global_position)):
 			global_position = previous_position
 			velocity = Vector2.ZERO
+			_desvio_lado = -_desvio_lado  # bateu mesmo assim: tenta o outro lado
+			_rumo_cache = Vector2.ZERO
 	else:
 		velocity = Vector2.ZERO
 	if attack_timer > 0:
@@ -318,15 +358,15 @@ func _physics_process(delta: float) -> void:
 		_golpe_timer -= delta
 		if _golpe_timer <= 0.0:
 			_soltar_golpe(distance)
-	if distance <= 42.0 * body_reach and attack_timer <= 0:
-		attack_timer = 1.25
+	if distance <= 42.0 * body_reach and attack_timer <= 0 and _golpe_timer <= 0.0 and _papel != "recuar" and _tem_ficha():
+		attack_timer = 1.25 * Dificuldade.mult_intervalo()
 		if boss:
 			attack_timer = BOSS_ENRAGED_ATTACK_INTERVAL if _is_enraged() else BOSS_ATTACK_INTERVAL
 		_golpe_dano = CombatSystem.physical_damage(ataque, target.defesa)
-		_golpe_timer = GOLPE_ANTECIPACAO
+		_golpe_timer = GOLPE_ANTECIPACAO * (1.0 if boss else Dificuldade.mult_aviso())
 		_avisar_golpe()
 		_prepare_special_visual()
-		visual_attack_timer = max(GOLPE_ANTECIPACAO + 0.12, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
+		visual_attack_timer = max(_golpe_timer + 0.12, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
 	_update_visual_animation(delta)
 	z_index = clampi(int(global_position.y), -1024, 1024)
 	# o heroi nunca some atras de um monstro na frente dele
@@ -355,7 +395,7 @@ func _avisar_golpe() -> void:
 	var base := Color(1.25, 0.92, 0.92, 1) if is_targeted else Color(1, 1, 1, 1)
 	sprite.modulate = Color(1.6, 0.65, 0.6, 1)
 	var tw := create_tween()
-	tw.tween_property(sprite, "modulate", base, GOLPE_ANTECIPACAO)
+	tw.tween_property(sprite, "modulate", base, maxf(0.1, _golpe_timer))
 	if not boss and get_parent() != null:
 		GolpeFx.arco(get_parent(), global_position + Vector2(0, 8), dir, Color(1.0, 0.25, 0.2, 0.5), 46.0 * body_reach, 90.0, 14.0, 1.0, int(global_position.y) - 1)
 
@@ -364,6 +404,8 @@ func receive_damage(amount: int) -> void:
 		set_meta("luta_inicio_ms", Time.get_ticks_msec())  # cronometro do recorde contra chefe
 	vida = max(0, vida - amount)
 	_info_ate_ms = Time.get_ticks_msec() + 3000
+	if amount > 0 and vida > 0:
+		_ficha_espera = 0.0  # apanhou: quer revidar (pega a proxima ficha livre)
 	_update_health_bar()
 	if vida <= 0:
 		var world := get_parent()
@@ -374,6 +416,9 @@ func receive_damage(amount: int) -> void:
 			else:
 				CombatJuice.spawn_death_burst(world, sprite.global_position, null, sprite.global_scale, sprite.flip_h)
 				_spawn_death_animation(world, death_frames)
+		if not boss:
+			Dificuldade.registrar_abate()
+		_soltar_ficha()
 		killed.emit(self)
 		queue_free()
 
@@ -539,6 +584,7 @@ func _remove_charge_marker() -> void:
 
 func _exit_tree() -> void:
 	_remove_charge_marker()
+	_soltar_ficha()
 
 func _rest_modulate() -> Color:
 	if burn_timer > 0:
@@ -998,5 +1044,86 @@ func _soltar_golpe(distance: float) -> void:
 	if distance > 52.0 * body_reach:
 		return
 	_bote = global_position.direction_to(target.global_position) * 14.0
+	if not boss:
+		_soltar_ficha(0.7 + randf() * 0.6)  # bateu: passa a vez para quem esta cercando
 	target.last_hit = {"golpe": "chefe_corpo_a_corpo" if boss else "inimigo_comum", "de": enemy_name}
 	target.receive_damage(_golpe_dano, poison_chance, global_position)
+
+
+# ---- Comportamento (arvore de decisao) ----
+
+func _decidir_rumo(distance: float, delta: float) -> Vector2:
+	var heroi := target.global_position
+	if boss:
+		_papel = "atacar"
+		var vaga_chefe := heroi + Vector2.from_angle(float(get_instance_id() % 8) * TAU / 8.0) * 38.0
+		return global_position.direction_to(vaga_chefe if distance < 110.0 else heroi)
+	# 1. recuar: com pouca vida, os covardes fogem por um tempo (uma vez so) e depois voltam
+	if _covarde and _fuga_restante > 0.0 and vida * 4 <= vida_max:
+		_fuga_restante -= delta
+		_papel = "recuar"
+		_soltar_ficha()
+		_golpe_timer = 0.0
+		return heroi.direction_to(global_position)
+	# 2. perto: quem tem ficha ataca, o resto cerca
+	if distance < 150.0:
+		if _pegar_ficha():
+			_papel = "atacar"
+			var vaga := heroi + Vector2.from_angle(float(get_instance_id() % 8) * TAU / 8.0) * 38.0
+			return global_position.direction_to(vaga if distance < 110.0 else heroi)
+		_papel = "cercar"
+		var angulo := heroi.direction_to(global_position).angle() + _desvio_lado * 0.55
+		return global_position.direction_to(heroi + Vector2.from_angle(angulo) * 96.0)
+	# 3. longe: persegue mirando onde o heroi vai estar
+	_papel = "perseguir"
+	var adiante := clampf(distance / 300.0, 0.0, 0.45)
+	return global_position.direction_to(heroi + target.velocity * adiante)
+
+
+# Desvio de obstaculo: se o caminho reto bate, tenta 40/80/120 graus para um lado e depois para o outro.
+func _desviar(rumo: Vector2) -> Vector2:
+	if rumo == Vector2.ZERO or not obstacle_checker.is_valid():
+		return rumo
+	const PASSO := 26.0
+	if not bool(obstacle_checker.call(global_position + rumo * PASSO)):
+		return rumo
+	for graus in [40.0, 80.0, 120.0]:
+		for lado in [_desvio_lado, -_desvio_lado]:
+			var r := rumo.rotated(deg_to_rad(graus) * lado)
+			if not bool(obstacle_checker.call(global_position + r * PASSO)):
+				_desvio_lado = lado
+				return r
+	return Vector2.ZERO
+
+
+func _tem_ficha() -> bool:
+	if boss or target == null:
+		return true
+	return _ficha_chave != 0 and (_fichas.get(_ficha_chave, []) as Array).has(self)
+
+
+func _pegar_ficha() -> bool:
+	if boss or target == null:
+		return true
+	var chave := target.get_instance_id()
+	var lista: Array = (_fichas.get(chave, []) as Array).filter(func(e) -> bool:
+		return is_instance_valid(e) and e.is_inside_tree() and int(e.vida) > 0)
+	_fichas[chave] = lista
+	if lista.has(self):
+		_ficha_chave = chave
+		return true
+	if _ficha_espera > 0.0 or lista.size() >= Dificuldade.fichas_de_ataque():
+		return false
+	lista.append(self)
+	_ficha_chave = chave
+	return true
+
+
+func _soltar_ficha(espera: float = 0.0) -> void:
+	if espera > 0.0:
+		_ficha_espera = espera
+	if _ficha_chave == 0:
+		return
+	var lista: Array = _fichas.get(_ficha_chave, [])
+	lista.erase(self)
+	_ficha_chave = 0

@@ -137,25 +137,55 @@ static func tremer(camera: Camera2D, intensidade: float, duracao: float, dir := 
 static func particulas(world: Node, em: Vector2, de_onde: Vector2, forca: float, cor: Color = Color(1.0, 0.95, 0.75)) -> void:
 	if not particulas_ativas or world == null or not world.is_inside_tree():
 		return
-	var p := GPUParticles2D.new()
-	p.process_material = _material_particulas()
-	p.texture = _textura_particula()
-	p.one_shot = true
-	p.explosiveness = 1.0
-	p.amount = int(lerpf(10.0, 26.0, forca))
-	p.lifetime = 0.34
-	p.local_coords = false
-	p.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	p.z_as_relative = false
-	p.z_index = 2000
+	# object pooling: reaproveita emissores que ja terminaram (criar um GPUParticles2D por golpe
+	# aloca buffer na placa de video toda vez; no celular isso pesa em briga com muitos monstros)
+	var p: GPUParticles2D = _do_pool(world, "_hf_pool_faiscas") as GPUParticles2D
+	if p == null:
+		p = GPUParticles2D.new()
+		p.process_material = _material_particulas()
+		p.texture = _textura_particula()
+		p.one_shot = true
+		p.explosiveness = 1.0
+		p.amount = 26
+		p.lifetime = 0.34
+		p.local_coords = false
+		p.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		p.z_as_relative = false
+		p.z_index = 2000
+		world.add_child(p)
+		p.finished.connect(func() -> void: _devolver_ao_pool(world, "_hf_pool_faiscas", p))
+	p.visible = true
+	p.amount_ratio = lerpf(10.0, 26.0, forca) / 26.0
 	p.modulate = cor
 	var dir := de_onde.direction_to(em) if de_onde.distance_to(em) > 1.0 else Vector2.UP
 	p.rotation = dir.angle()
 	p.scale = Vector2.ONE * lerpf(0.8, 1.3, forca)
-	world.add_child(p)
 	p.global_position = em
-	p.emitting = true
-	p.finished.connect(p.queue_free)
+	p.restart()
+
+
+## Pool de objetos guardado no proprio mundo (morre junto quando o mapa troca).
+static func _do_pool(world: Node, chave: String) -> Node:
+	if not world.has_meta(chave):
+		return null
+	var livres: Array = world.get_meta(chave)
+	while not livres.is_empty():
+		var n = livres.pop_back()
+		if is_instance_valid(n) and n.get_parent() == world:
+			return n
+	return null
+
+
+static func _devolver_ao_pool(world: Node, chave: String, n: CanvasItem) -> void:
+	if not is_instance_valid(world) or not is_instance_valid(n):
+		return
+	n.visible = false
+	var livres: Array = world.get_meta(chave) if world.has_meta(chave) else []
+	if livres.size() >= 24:
+		n.queue_free()
+		return
+	livres.append(n)
+	world.set_meta(chave, livres)
 
 
 static func _material_particulas() -> ParticleProcessMaterial:
@@ -201,17 +231,21 @@ static func _textura_particula() -> Texture2D:
 static func numero(world: Node, pos: Vector2, texto: String, cor: Color, grande: bool = false) -> void:
 	if world == null or not world.is_inside_tree():
 		return
-	var label := Label.new()
+	var label: Label = _do_pool(world, "_hf_pool_numeros") as Label
+	if label == null:
+		label = Label.new()
+		label.z_as_relative = false
+		label.z_index = 3000
+		label.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.05, 0.95))
+		label.pivot_offset = Vector2(20, 12)
+		world.add_child(label)
 	label.text = texto
-	label.z_as_relative = false
-	label.z_index = 3000
+	label.visible = true
+	label.modulate = Color.WHITE
 	label.add_theme_font_size_override("font_size", 34 if grande else 24)
 	label.add_theme_color_override("font_color", Color("#fff2a8") if cor == Color.WHITE else cor)
-	label.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.05, 0.95))
 	label.add_theme_constant_override("outline_size", 8 if grande else 6)
-	label.pivot_offset = Vector2(20, 12)
 	label.scale = Vector2(0.4, 0.4)
-	world.add_child(label)
 	# numeros seguidos abrem em leque (no golpe em area caiam todos no mesmo ponto)
 	_numeros_seguidos = (_numeros_seguidos + 1) if Time.get_ticks_msec() - _ultimo_numero_ms < 120 else 0
 	_ultimo_numero_ms = Time.get_ticks_msec()
@@ -235,7 +269,7 @@ static func numero(world: Node, pos: Vector2, texto: String, cor: Color, grande:
 			label.position = Vector2(x0 + dx + dx * 0.2 * t, pos.y - 8.0 - 6.0 * 4.0 * t * (1.0 - t))
 	, 0.0, 1.0, 0.18)
 	tw.tween_property(label, "modulate", Color(1, 1, 1, 0), 0.3)
-	tw.tween_callback(label.queue_free)
+	tw.tween_callback(func() -> void: _devolver_ao_pool(world, "_hf_pool_numeros", label))
 
 
 ## Rastro da arma: um arco de "slash" na frente do heroi, na direcao do golpe, que aparece rapido e some.

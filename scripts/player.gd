@@ -408,7 +408,15 @@ func _clear_stun() -> void:
 		stun_fx.queue_free()
 		stun_fx = null
 
+# Game feel: apertar o ataque um pouco antes do golpe anterior acabar guarda o aperto
+# e o proximo golpe sai sozinho na hora certa (antes o aperto era perdido e o combo "engasgava").
+const BUFFER_ATAQUE_MS := 220
+var _ataque_guardado_ate := 0
+
 func basic_attack() -> void:
+	if not can_attack and not fantasma and not is_dying:
+		_ataque_guardado_ate = Time.get_ticks_msec() + BUFFER_ATAQUE_MS
+		return
 	if fantasma or not can_attack or is_stunned() or is_dying:
 		return
 	if in_safe_zone:
@@ -451,6 +459,9 @@ func _start_attack_cooldown() -> void:
 		return
 	await tree.create_timer(1.0 / get_attack_speed()).timeout
 	can_attack = true
+	if Time.get_ticks_msec() <= _ataque_guardado_ate:
+		_ataque_guardado_ate = 0
+		basic_attack()
 
 func get_attack_speed() -> float:
 	return min(2.35, velocidade_ataque * (1.0 + attack_speed_pct + agility_attack_bonus))

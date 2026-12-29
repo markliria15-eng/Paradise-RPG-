@@ -1383,6 +1383,21 @@ func _connect_player() -> void:
 	player.talent_tree = _rule(["talentos", player.class_name_selected], [])
 	player.recalculate_equipment()
 	_ensure_player_camera()
+	_ligar_camera_e_dificuldade()
+
+# Camera dinamica e dificuldade adaptativa (reel das 5 tecnicas, 2026-12-29): um no de cada, ligados ao heroi atual.
+func _ligar_camera_e_dificuldade() -> void:
+	if get_node_or_null("CameraDinamica") == null:
+		var cam_din: Node = load("res://scripts/camera_dinamica.gd").new()
+		cam_din.name = "CameraDinamica"
+		cam_din.set("main", self)
+		add_child(cam_din)
+	var dif := get_node_or_null("DificuldadeAdaptativa")
+	if dif == null:
+		dif = load("res://scripts/dificuldade_adaptativa.gd").new()
+		dif.name = "DificuldadeAdaptativa"
+		add_child(dif)
+	dif.call("ligar", player)
 
 func _ensure_beginner_quests() -> void:
 	for quest_id in BEGINNER_QUESTS:

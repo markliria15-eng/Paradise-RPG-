@@ -17,6 +17,27 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [vídeo] Troca de mapa abrindo do preto, com o nome da região no meio. **feito (1)**
 - [cor] Filtro "natural com contraste": verde oliva, rosa contido, contraste 1,22, vinheta 0,36. **REJEITADO pelo dono (só esmaeceu); filtro desligado e cor original de volta.** Não repetir: nada de tirar saturação da tela inteira.
 
+## Feito no ciclo 1b (2026-12-29 noite): as 5 técnicas do reel DhhEDQYqKc_
+
+- [vídeo] **Câmera dinâmica** (`scripts/camera_dinamica.gd`): olha até 64 px para onde o herói anda, puxa 32% para o meio da briga e abre o zoom com 2+ monstros (0,95), 4+ (0,9) ou chefe (0,86). O zoom +/- do jogador continua sendo a base; o tremor usa `offset` e soma. **feito (1b)**
+- [mobs] **Comportamento** (`enemy.gd`): fichas de ataque (só 2 a 4 batem ao mesmo tempo, os outros cercam a 96 px andando de lado e esperando a vez); quem bate passa a vez; 35% dos comuns fogem 2,4 s com 25% de vida; perseguem mirando onde o herói vai estar; desvio de obstáculo tentando 40/80/120 graus. Chefe fora disso. **feito (1b)**
+- [mobs] **Dificuldade adaptativa** (`scripts/dificuldade_adaptativa.gd`): janelas de 30 s; só mexe em fichas, tempo do aviso (±25%) e intervalo (±20%), nunca em vida, dano, XP ou drop (o servidor manda nisso). **feito (1b)**
+- [vídeo] **Game feel:** ataque apertado até 0,22 s antes da recarga acabar fica guardado e sai sozinho. **feito (1b)**
+- [desempenho] **Object pooling + LOD:** faíscas (GPUParticles2D) e números de dano reaproveitados (pool no `world`, até 24); separação e checagem de obstáculo dos monstros 1 quadro em 3. **feito (1b)**
+- Teste automático: +6 checagens (66 OK). Gravação: `tests/empresa/demo_cinco_tecnicas.tscn` (etiquetas de papel só na gravação).
+
+## Pesquisa do dono (reels de 2026-12-29), ver `referencia_reel.md`
+
+Próximos itens que saíram dela, em ordem (todos com antes/depois para o dono):
+- [gráfico] Sombra projetada pelo sol do ciclo e escurecido na base (item 2b).
+- [gráfico] Partículas de poeira nos passos e folhas soltas.
+- [som] Trocar os efeitos sintetizados por gravações reais com licença aberta (Openverse CC0/CC BY), se a rede permitir; sincronizar som segundo a segundo nos episódios.
+- [gráfico] Relevo com luz 2D (normal map e brilho no `CanvasTexture`) num trecho de Eldoria primeiro.
+- [gráfico] Água com reflexo, espuma na margem e chão molhado com poças na chuva (`clima.gd` já tem chuva).
+- [gráfico] Névoa em camadas na floresta (rente ao chão; borda da mata mais apagada).
+- [vida] Capa e roupa balançando com o vento do `clima.gd`.
+- [cor] Correção de cor por último: contraste em S, sombra fria, luz quente, **saturação mantida**.
+
 ## A fazer
 
 ### Robô jogador (QA): urgente, o dono pediu
