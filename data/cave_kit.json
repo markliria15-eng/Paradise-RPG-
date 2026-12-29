@@ -747,15 +747,7 @@
     -55
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -21,
-     -16,
-     41,
-     20
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "floor_web_patches",
@@ -972,15 +964,7 @@
     -84
    ],
    "scale": 1.0,
-   "flip_h": true,
-   "collisions": [
-    [
-     -27,
-     -22,
-     53,
-     26
-    ]
-   ]
+   "flip_h": true
   },
   {
    "name": "crystal_shards",
@@ -1161,15 +1145,7 @@
     -55
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -21,
-     -16,
-     41,
-     20
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "toxic_puddle",
@@ -1596,15 +1572,7 @@
     -69
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -23,
-     -18,
-     46,
-     22
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "purple_crystals",
@@ -1923,15 +1891,7 @@
     -84
    ],
    "scale": 1.0,
-   "flip_h": true,
-   "collisions": [
-    [
-     -27,
-     -22,
-     53,
-     26
-    ]
-   ]
+   "flip_h": true
   },
   {
    "name": "bones_skull",
@@ -2935,15 +2895,7 @@
     -84
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -27,
-     -22,
-     53,
-     26
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "tall_stalagmite",
@@ -3239,15 +3191,7 @@
     -84
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -27,
-     -22,
-     53,
-     26
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "bones_skull",
@@ -3703,15 +3647,7 @@
     -55
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -21,
-     -16,
-     41,
-     20
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "unlit_torch",
@@ -3969,15 +3905,7 @@
     -55
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -21,
-     -16,
-     41,
-     20
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "unlit_torch",
@@ -4151,15 +4079,7 @@
     -55
    ],
    "scale": 1.0,
-   "flip_h": false,
-   "collisions": [
-    [
-     -21,
-     -16,
-     41,
-     20
-    ]
-   ]
+   "flip_h": false
   },
   {
    "name": "broken_mine_cart",

@@ -148,6 +148,10 @@ const CUSTOM_PLAYER_TARGET_HEIGHT := 128.0
 # a textura vira 119 px na tela e o corpo fica com ~104 px.
 const HD_PLAYER_TARGET_HEIGHT := 119.0
 const WALK_FRAME_TIME := 0.11
+# Andar sem deslizar: o passo dos sprites foi desenhado para a velocidade base da classe; o ritmo
+# dos quadros acompanha a velocidade REAL (montaria, Agilidade, lama, parede), medida apos mover.
+var velocidade_real := 0.0
+var _ultima_pos := Vector2.INF
 const IDLE_FRAME_TIME := 0.2
 const ACTION_FRAME_TIME := {"attack": 0.075, "hurt": 0.07, "death": 0.2}
 const DEATH_HOLD_TIME := 0.7
@@ -164,6 +168,11 @@ const WALK_CLASS_ASSET_ROOT := "res://assets/sprites/player_frames_caminhada_cla
 var ataque_quadro := -1
 var _golpe_pendente: Array = []
 var _golpes_pedidos := 0
+# animacao do golpe (2026-12-13): vira para o monstro, combo de 3 e soco alternando os bracos
+var golpe_combo := 0           # 0, 1, 2 dentro da sequencia (zera depois de ~0,9 s sem golpe)
+var soco_espelhado := false    # soco de frente/costas: golpes impares usam o outro braco (quadro espelhado)
+var _dir_golpe := Vector2.ZERO
+var _ultimo_golpe_ms := -100000
 @onready var health_bar: ProgressBar = $HealthBar
 @onready var name_label: Label = $NameLabel
 var shadow_sprite: Sprite2D
@@ -191,8 +200,11 @@ func setup(chosen_class: String, data: Dictionary, database: ItemDatabase) -> vo
 	alcance = float(base.get("alcance", 60))
 	_set_player_sprite(_player_sprite_path(chosen_class), false)
 	_refresh_walk_frame_cache()
-	inventory.add_item(str(data.get("weapon", "")), 1)
-	inventory.equip(str(data.get("weapon", "")), item_db.get_item(str(data.get("weapon", ""))))
+	# "comeca_no_soco" (classes.json): o personagem novo comeca sem arma, lutando no soco; a arma
+	# da classe ("weapon") e comprada no ferreiro depois.
+	if not bool(data.get("comeca_no_soco", false)) and not str(data.get("weapon", "")).is_empty():
+		inventory.add_item(str(data.get("weapon", "")), 1)
+		inventory.equip(str(data.get("weapon", "")), item_db.get_item(str(data.get("weapon", ""))))
 	inventory.add_item("Pocao pequena de vida", 3)
 	inventory.add_item("Pocao pequena de mana", 3)
 	recalculate_equipment()
@@ -227,6 +239,7 @@ func _physics_process(delta: float) -> void:
 		var dodge_speed := float(dodge_cfg.get("distancia_px", 155.0)) / maxf(0.1, float(dodge_cfg.get("duracao_s", 0.42)))
 		velocity = dodge_dir * dodge_speed
 		move_and_slide()
+		_ultima_pos = global_position
 		if sprite != null:
 			sprite.modulate.a = 0.55 if dodge_timer > 0.0 else 1.0
 		if animador != null:
@@ -246,6 +259,9 @@ func _physics_process(delta: float) -> void:
 		if sprite != null:
 			sprite.self_modulate = Color(0.7, 0.85, 1.0) if slow_timer > 0.0 else Color.WHITE
 	move_and_slide()
+	if _ultima_pos != Vector2.INF and delta > 0.0:
+		velocidade_real = minf(1200.0, global_position.distance_to(_ultima_pos) / delta)
+	_ultima_pos = global_position
 	_animar_corpo()
 	# profundidade pela linha dos pes (~20 px abaixo do centro), como os props (base) e os pets;
 	# assim heroi e montaria nao ficam desenhados atras da fonte com os pes na frente dela
@@ -355,6 +371,7 @@ func start_dodge() -> bool:
 	stats_changed.emit()
 	if animador != null:
 		animador.pular()
+	GolpeFx.fantasmas(self, sprite, dodge_timer)
 	return true
 
 func apply_slow(pct: float, seconds: float) -> void:
@@ -921,7 +938,8 @@ func _update_action_sprite(delta: float) -> bool:
 		return false
 	if action_anim == "attack" and ataque_quadro >= 0:
 		# quadro controlado pelo AnimationPlayer dos 3 tempos
-		_set_player_sprite(str(frames[mini(ataque_quadro, frames.size() - 1)]), false)
+		_set_player_sprite(str(frames[mini(ataque_quadro, frames.size() - 1)]),
+			soco_espelhado and (current_sprite_direction == "front" or current_sprite_direction == "back"))
 		return true
 	action_time += delta
 	var frame_time: float = float(ACTION_FRAME_TIME.get(action_anim, 0.08))
@@ -938,7 +956,8 @@ func _update_action_sprite(delta: float) -> bool:
 	return true
 
 func _update_directional_sprite(input: Vector2, delta: float) -> void:
-	if input.length() >= 0.08 and not _class_sprite_prefix(class_name_selected).is_empty():
+	# durante o golpe o heroi continua virado para o monstro
+	if input.length() >= 0.08 and action_anim != "attack" and not _class_sprite_prefix(class_name_selected).is_empty():
 		if abs(input.y) > abs(input.x):
 			current_sprite_direction = "back" if input.y < 0 else "front"
 		else:
@@ -974,7 +993,13 @@ func _update_directional_sprite(input: Vector2, delta: float) -> void:
 	if next_direction != current_sprite_direction or next_flip != current_sprite_flip:
 		walk_anim_time = 0.0
 		walk_anim_frame = 0
-	walk_anim_time += delta
+	if velocidade_real < 12.0:
+		# empurrando parede (ou o primeiro quadro do movimento): fica em pe, sem passo no lugar
+		walk_anim_time = 0.0
+		walk_anim_frame = 0
+		_set_direction_sprite_or_default(next_direction, next_flip, false)
+		return
+	walk_anim_time += delta * clampf(velocidade_real / maxf(1.0, velocidade_movimento), 0.0, 2.2)
 	var frame_count := _walk_frame_count_for_direction(next_direction)
 	if frame_count <= 0:
 		frame_count = 1
@@ -1399,6 +1424,37 @@ func _animar_corpo() -> void:
 	animador.suspender(not trabalho.is_empty() or mount_lift > 0.0 or is_dying)
 	animador.atualizar_movimento(velocity)
 
+func _dir_ou_olhar() -> Vector2:
+	return _dir_golpe if _dir_golpe != Vector2.ZERO else _vetor_olhar()
+
+# vira o desenho para o monstro mais perto (o golpe sai para onde ele esta, nao para onde andava)
+func _virar_para_alvo(alcance_busca: float) -> void:
+	if not is_inside_tree():
+		return
+	var melhor: Node2D = null
+	var melhor_d := alcance_busca + 40.0
+	for e in get_tree().get_nodes_in_group("enemies"):
+		var n := e as Node2D
+		if n == null or not is_instance_valid(n) or int(n.get("vida") if "vida" in n else 1) <= 0:
+			continue
+		var dist := global_position.distance_to(n.global_position)
+		if dist < melhor_d:
+			melhor_d = dist
+			melhor = n
+	if melhor == null:
+		return
+	var dir := global_position.direction_to(melhor.global_position)
+	if dir == Vector2.ZERO:
+		return
+	_dir_golpe = dir
+	last_move_dir = dir
+	if _class_sprite_prefix(class_name_selected).is_empty():
+		return
+	if absf(dir.y) > absf(dir.x):
+		current_sprite_direction = "back" if dir.y < 0 else "front"
+	else:
+		current_sprite_direction = "right" if dir.x > 0 else "left"
+
 func _vetor_olhar() -> Vector2:
 	match current_sprite_direction:
 		"back":
@@ -1415,6 +1471,14 @@ func _vetor_olhar() -> Vector2:
 ## area = true para habilidades em area (skill_area_requested). Sem o AnimationPlayer, golpeia na hora.
 func pedir_golpe(power: float, radius: float, skill_id: String, area: bool = false) -> void:
 	_golpes_pedidos += 1
+	_dir_golpe = Vector2.ZERO
+	soco_espelhado = false
+	if not area:
+		_virar_para_alvo(radius)
+		var agora := Time.get_ticks_msec()
+		golpe_combo = (golpe_combo + 1) % 3 if agora - _ultimo_golpe_ms < 900 else 0
+		_ultimo_golpe_ms = agora
+		soco_espelhado = visual_arma.is_empty() and golpe_combo == 1
 	if tempos_ataque == null or not tempos_ataque.has_animation("ataque") or _action_frames("attack", current_sprite_direction).is_empty():
 		_soltar_golpe([area, power, radius, skill_id])
 		_play_action("attack")
@@ -1443,13 +1507,13 @@ func _soltar_golpe(g: Array) -> void:
 
 func _tempo_antecipacao() -> void:
 	if animador != null:
-		animador.antecipar(_vetor_olhar(), _duracao_tempo(0))
+		animador.antecipar(_dir_ou_olhar(), _duracao_tempo(0))
 
 func _tempo_golpe() -> void:
 	var g := _golpe_pendente
 	_golpe_pendente = []
 	if animador != null and not g.is_empty():
-		animador.golpear(_vetor_olhar(), _duracao_tempo(1))
+		animador.golpear(_dir_ou_olhar(), _duracao_tempo(1))
 	if not is_stunned():
 		_soltar_golpe(g)
 

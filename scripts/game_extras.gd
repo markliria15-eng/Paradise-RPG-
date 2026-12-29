@@ -812,6 +812,10 @@ const AMBIENT_FADE := 1.5
 var ambient_players: Array = []
 var ambient_active := 0
 var ambient_map := ""
+var ambient_fade: Array = []
+# nivela os mapas (medido: Eldoria -13,2 LUFS, floresta -17,6): todos perto de -18 LUFS
+const AMBIENT_GAIN := {"city_eldoria": -4.8, "forest_boars": -0.4, "ember_fortress": 1.0, "bat_cave": -0.3,
+	"arcane_ruins": -3.3, "city_valdoria": -1.1, "swamp_almas": -0.2}
 
 
 func _ambient_volume() -> float:
@@ -829,8 +833,10 @@ func _update_ambient(delta: float) -> void:
 			var p := AudioStreamPlayer.new()
 			p.name = "Ambiente%d" % i
 			p.volume_db = -60.0
+			p.bus = "Ambiente"
 			add_child(p)
 			ambient_players.append(p)
+			ambient_fade.append(0.0)
 	var map_id := str(main.current_map)
 	if map_id == "world_reset":
 		map_id = "forest_boars"
@@ -848,15 +854,20 @@ func _update_ambient(delta: float) -> void:
 				next.volume_db = -60.0
 				next.play(randf() * maxf(stream.get_length() - 1.0, 0.0))
 		ambient_active = 1 - ambient_active
-	# crossfade: o ativo sobe ate o volume escolhido, o outro desce e para
+	# crossfade de potencia constante (seno/cosseno). O antigo andava em dB em linha reta e
+	# fazia um buraco de ~22 dB por 0,6 s em toda troca de mapa.
 	for i in 2:
 		var p: AudioStreamPlayer = ambient_players[i]
 		if not p.playing:
 			continue
-		var target := _ambient_db(1.0) if i == ambient_active else -60.0
-		var step := 60.0 / AMBIENT_FADE * delta
-		p.volume_db = move_toward(p.volume_db, target, step)
-		if i != ambient_active and p.volume_db <= -59.0:
+		var subir := i == ambient_active
+		ambient_fade[i] = move_toward(float(ambient_fade[i]), 1.0 if subir else 0.0, delta / AMBIENT_FADE)
+		var g := sin(float(ambient_fade[i]) * PI * 0.5)
+		var ganho := float(AMBIENT_GAIN.get(ambient_map if subir else "", 0.0)) if subir else float(p.get_meta("ganho", 0.0))
+		if subir:
+			p.set_meta("ganho", ganho)
+		p.volume_db = -60.0 if g <= 0.001 else _ambient_db(1.0) + linear_to_db(g) + ganho
+		if not subir and float(ambient_fade[i]) <= 0.0:
 			p.stop()
 
 
@@ -956,9 +967,9 @@ func _update_sfx_hooks(delta: float) -> void:
 	if player != sfx_hooked_player:
 		sfx_hooked_player = player
 		sfx_last_level = player.level
-		player.attack_requested.connect(func(_p, _r, _s) -> void: AudioManager.play_sfx("golpe", 0.8, 0.08))
-		player.skill_area_requested.connect(func(_p, _r, _s) -> void: AudioManager.play_sfx("golpe", 1.0, 0.08))
-		player.dash_requested.connect(func(_d, _s) -> void: AudioManager.play_sfx("golpe", 0.9, 0.08))
+		player.attack_requested.connect(func(_p, _r, _s) -> void: AudioManager.play_sfx("golpe", 0.8, 0.08, 0.92, 1.08))
+		player.skill_area_requested.connect(func(_p, _r, _s) -> void: AudioManager.play_sfx("giro", 1.0, 0.1))
+		player.dash_requested.connect(func(_d, _s) -> void: AudioManager.play_sfx("esquiva", 0.9, 0.08, 0.95, 1.2))
 		player.damage_taken.connect(func(_a) -> void: AudioManager.play_sfx("dano", 0.7, 0.18))
 	if player.level > sfx_last_level and sfx_last_level >= 0:
 		AudioManager.play_sfx("nivel")
@@ -970,6 +981,17 @@ func _update_sfx_hooks(delta: float) -> void:
 	if hoof_timer <= 0.0 and not str(main._current_equipped_mount_code()).is_empty() and player.velocity.length() > 30.0:
 		hoof_timer = 0.34
 		AudioManager.play_sfx("casco", 0.45, 0.2)
+	# passos a pe (2026-12-29): o som muda com o chao do mapa; lama/agua quando o terreno freia
+	elif hoof_timer <= 0.0 and str(main._current_equipped_mount_code()).is_empty() and player.velocidade_real > 30.0 and player.dodge_timer <= 0.0:
+		hoof_timer = clampf(0.4 * player.velocidade_movimento / maxf(player.velocidade_real, 1.0), 0.26, 0.5)
+		var chao := "terra"
+		if float(player.get("terrain_speed") if "terrain_speed" in player else 1.0) < 0.95:
+			chao = "agua"
+		elif str(main.current_map).begins_with("city_"):
+			chao = "pedra"
+		elif randf() < 0.5:
+			chao = "grama"
+		AudioManager.play_sfx("passo_" + chao, 0.5, 0.15, 0.9, 1.1)
 
 
 # ======================= 12. rastreador de missao + seta =======================

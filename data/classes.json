@@ -3,6 +3,7 @@
     "color": "#c94f3d",
     "base": {"vida": 150, "mana": 40, "ataque": 12, "defesa": 10, "velocidade_ataque": 1.0, "velocidade_movimento": 180, "alcance": 52},
     "weapon": "Espada Enferrujada",
+    "comeca_no_soco": true,
     "passive": "Pele de Ferro",
     "skills": [
       {"id": "death_area", "name": "Area da Morte", "cooldown": 10.0, "mana": 22, "power": 1.25, "radius": 96},

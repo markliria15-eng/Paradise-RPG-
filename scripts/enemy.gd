@@ -24,8 +24,10 @@ var attack_timer := 0.0
 var visual_attack_timer := 0.0
 # Ataque em 3 tempos: o golpe comeca (antecipacao nos primeiros quadros) e o dano so sai no quadro do golpe,
 # se o heroi ainda estiver no alcance. Da tempo de ver o golpe vindo e desviar.
-const GOLPE_ANTECIPACAO := 0.16
+const GOLPE_ANTECIPACAO := 0.30  # rodada 1 dos jurados: 0,16 nao dava para ler o golpe vindo
 var _golpe_timer := 0.0
+var _bote := Vector2.ZERO          # recuo no aviso / bote no golpe (so visual)
+var _info_ate_ms := 0              # nome e barra aparecem por 3 s depois de levar dano
 var _golpe_dano := 0
 var pose_frame_time := 0.0  # pose de golpe de chefe (play_pose): tempo de cada quadro
 var is_targeted := false
@@ -129,6 +131,10 @@ const ENEMY_SIZE := {
 	"Cinzeiro Errante": 1.65,  # mutante de cinzas, um pouco maior que o heroi
 }
 static var _visible_rect_cache: Dictionary = {}
+# Varias folhas de voo/andar foram recortadas com a criatura menor que no quadro parado
+# (morcego, espirito, golem: 17-30% menores). Cada tira de movimento e ampliada para a
+# altura mediana da tira "parado" da mesma direcao, com os pes no mesmo lugar.
+static var _ajuste_tira_cache: Dictionary = {}
 # Alcance corpo a corpo cresce com o tamanho (golem/chefe nao "entram" no jogador).
 var body_reach := 1.0
 var visual_asset := ""
@@ -286,11 +292,17 @@ func _physics_process(delta: float) -> void:
 		z_index = clampi(int(global_position.y), -1024, 1024)
 		return
 	var distance := global_position.distance_to(target.global_position)
-	label.visible = true
-	health_bar.visible = true
+	# nome so no alvo/chefe; barra no alvo, no chefe ou logo depois de apanhar (antes: todos, todo quadro,
+	# e com varios monstros perto o texto virava uma mancha em cima do heroi)
+	var recente := Time.get_ticks_msec() < _info_ate_ms
+	label.visible = is_targeted or boss
+	health_bar.visible = is_targeted or boss or recente
+	_bote = _bote.move_toward(Vector2.ZERO, 90.0 * delta)
 	if distance < 320 and distance > 34.0 * body_reach:
-		var rumo := global_position.direction_to(target.global_position)
-		velocity = Sistemico.mover(self, velocity, rumo * speed * slow_multiplier, delta)
+		# cerca em vez de empilhar: cada monstro mira um lugar no anel em volta do heroi
+		var vaga := target.global_position + Vector2.from_angle(float(get_instance_id() % 8) * TAU / 8.0) * 38.0
+		var rumo := global_position.direction_to(vaga if distance < 110.0 else target.global_position)
+		velocity = Sistemico.mover(self, velocity, (rumo + _separacao()) .normalized() * speed * slow_multiplier, delta)
 		if Sistemico.fogo_na_frente(self, rumo):
 			velocity = Vector2.ZERO  # nao entra no fogo; espera ele apagar
 		var previous_position := global_position
@@ -312,15 +324,46 @@ func _physics_process(delta: float) -> void:
 			attack_timer = BOSS_ENRAGED_ATTACK_INTERVAL if _is_enraged() else BOSS_ATTACK_INTERVAL
 		_golpe_dano = CombatSystem.physical_damage(ataque, target.defesa)
 		_golpe_timer = GOLPE_ANTECIPACAO
+		_avisar_golpe()
 		_prepare_special_visual()
 		visual_attack_timer = max(GOLPE_ANTECIPACAO + 0.12, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
 	_update_visual_animation(delta)
 	z_index = clampi(int(global_position.y), -1024, 1024)
+	# o heroi nunca some atras de um monstro na frente dele
+	if sprite != null:
+		var d := global_position - target.global_position
+		sprite.self_modulate.a = 0.55 if (d.y > 0.0 and d.y < 40.0 and absf(d.x) < 46.0) else 1.0
+
+# empurra para longe dos outros monstros perto (antes todos paravam no mesmo ponto)
+func _separacao() -> Vector2:
+	var sep := Vector2.ZERO
+	for o in get_tree().get_nodes_in_group("enemies"):
+		if o == self or not (o is Node2D):
+			continue
+		var d: Vector2 = global_position - (o as Node2D).global_position
+		var l := d.length()
+		if l > 0.01 and l < 52.0:
+			sep += d / l * (1.0 - l / 52.0)
+	return sep * 0.9
+
+# aviso do golpe: fica vermelho, recua e um arco vermelho aparece no chao na direcao do heroi
+func _avisar_golpe() -> void:
+	if sprite == null or target == null or not is_instance_valid(target):
+		return
+	var dir := global_position.direction_to(target.global_position)
+	_bote = -dir * 6.0
+	var base := Color(1.25, 0.92, 0.92, 1) if is_targeted else Color(1, 1, 1, 1)
+	sprite.modulate = Color(1.6, 0.65, 0.6, 1)
+	var tw := create_tween()
+	tw.tween_property(sprite, "modulate", base, GOLPE_ANTECIPACAO)
+	if not boss and get_parent() != null:
+		GolpeFx.arco(get_parent(), global_position + Vector2(0, 8), dir, Color(1.0, 0.25, 0.2, 0.5), 46.0 * body_reach, 90.0, 14.0, 1.0, int(global_position.y) - 1)
 
 func receive_damage(amount: int) -> void:
 	if boss and not has_meta("luta_inicio_ms") and amount > 0:
 		set_meta("luta_inicio_ms", Time.get_ticks_msec())  # cronometro do recorde contra chefe
 	vida = max(0, vida - amount)
+	_info_ate_ms = Time.get_ticks_msec() + 3000
 	_update_health_bar()
 	if vida <= 0:
 		var world := get_parent()
@@ -707,7 +750,8 @@ func _update_visual_animation(delta: float) -> void:
 		else:
 			visual_frame_index = (visual_frame_index + 1) % frames.size()
 	sprite.texture = frames[visual_frame_index % frames.size()]
-	var movement_offset := Vector2.ZERO
+	var ajuste := _ajuste_da_tira(frames) if state == "move" else Vector2(1.0, 0.0)
+	var movement_offset := Vector2(0.0, ajuste.y)
 	var movement_scale := Vector2.ONE
 	if moving and frames.size() < 2:
 		procedural_walk_time += delta
@@ -724,13 +768,60 @@ func _update_visual_animation(delta: float) -> void:
 	if punching:
 		var side := -1.0 if sprite.flip_h else 1.0
 		sprite.scale = visual_base_scale * 1.08
-		sprite.position = visual_base_position + Vector2(3.0 * side, -1.0)
+		sprite.position = visual_base_position + Vector2(3.0 * side, -1.0) + _bote
 	else:
-		sprite.scale = visual_base_scale * movement_scale
-		sprite.position = visual_base_position + movement_offset
+		sprite.scale = visual_base_scale * movement_scale * ajuste.x
+		sprite.position = visual_base_position + movement_offset + _bote
 	if hit_react_timer > 0.0:
 		var squash := hit_react_timer / HIT_REACT_DURATION
 		sprite.scale *= Vector2(1.0 + 0.22 * squash, 1.0 - 0.18 * squash)
+
+static func _mediana_visivel(frames: Array) -> Vector2:
+	# x = altura visivel mediana, y = base (pes) mediana, em pixels da textura
+	var alturas: Array[float] = []
+	var bases: Array[float] = []
+	for t in frames:
+		var r := _visible_rect(t as Texture2D)
+		alturas.append(r.size.y)
+		bases.append(r.end.y)
+	alturas.sort()
+	bases.sort()
+	return Vector2(alturas[alturas.size() / 2], bases[bases.size() / 2])
+
+# Devolve (escala extra, deslocamento y) para a tira de movimento ficar do tamanho da de parado.
+func _ajuste_da_tira(frames: Array) -> Vector2:
+	if frames.is_empty() or directional_frames.is_empty():
+		return Vector2(1.0, 0.0)
+	var chave := (frames[0] as Texture2D).resource_path
+	if chave.is_empty():
+		return Vector2(1.0, 0.0)
+	var base_y := 0.0
+	var mult := 1.0
+	if _ajuste_tira_cache.has(chave):
+		var c: Vector2 = _ajuste_tira_cache[chave]
+		mult = c.x
+		base_y = c.y
+	else:
+		var parado: Array = directional_frames.get("idle_front", [])
+		for dir in ["front", "back", "left", "right"]:
+			if chave.contains("_%s/" % dir) and directional_frames.has("idle_%s" % dir):
+				parado = directional_frames["idle_%s" % dir]
+		if parado.is_empty() or parado == frames:
+			_ajuste_tira_cache[chave] = Vector2(1.0, 0.0)
+			return Vector2(1.0, 0.0)
+		var p := _mediana_visivel(parado)
+		var m := _mediana_visivel(frames)
+		var r := p.x / maxf(1.0, m.x)
+		if r > 1.06:
+			mult = clampf(r, 1.0, 1.6)
+		base_y = m.y
+		_ajuste_tira_cache[chave] = Vector2(mult, base_y)
+	if mult <= 1.0:
+		return Vector2(1.0, 0.0)
+	# mantem a base da criatura no mesmo ponto do chao ao ampliar
+	var meio := (frames[0] as Texture2D).get_size().y * 0.5
+	var s := absf(visual_base_scale.y)
+	return Vector2(mult, -(base_y - meio) * s * (mult - 1.0))
 
 func _packed_frames_facing(animation: String) -> Array:
 	if directional_frames.is_empty():
@@ -906,5 +997,6 @@ func _soltar_golpe(distance: float) -> void:
 		return
 	if distance > 52.0 * body_reach:
 		return
+	_bote = global_position.direction_to(target.global_position) * 14.0
 	target.last_hit = {"golpe": "chefe_corpo_a_corpo" if boss else "inimigo_comum", "de": enemy_name}
 	target.receive_damage(_golpe_dano, poison_chance, global_position)

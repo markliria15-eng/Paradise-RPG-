@@ -1430,8 +1430,58 @@ func _update_map_stream(sync: bool) -> void:
 		elif chunk.texture != null and not far.intersects(rect):
 			chunk.texture = null  # solta a memoria do pedaco que ficou longe
 
+# Troca de mapa (rodada 1 dos jurados): a tela abre do preto e o nome da regiao aparece no meio.
+# Antes era um corte seco. Fica acima do mundo/filtro e abaixo da interface.
+func _anunciar_mapa(map_id: String) -> void:
+	_transicao_ultimo_mapa = map_id
+	if _transicao_camada == null or not is_instance_valid(_transicao_camada):
+		_transicao_camada = CanvasLayer.new()
+		_transicao_camada.name = "TransicaoMapa"
+		_transicao_camada.layer = 1
+		add_child(_transicao_camada)
+		move_child(_transicao_camada, mini(1, get_child_count() - 1))
+	for c in _transicao_camada.get_children():
+		c.queue_free()
+	var preto := ColorRect.new()
+	preto.color = Color(0.02, 0.02, 0.04, 1.0)
+	preto.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preto.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_transicao_camada.add_child(preto)
+	var tw := preto.create_tween()
+	tw.tween_interval(0.05)
+	tw.tween_property(preto, "color:a", 0.0, 0.35)
+	tw.tween_callback(preto.queue_free)
+	var nome := str((maps.get(map_id, {}) as Dictionary).get("name", "")) if maps.get(map_id) is Dictionary else ""
+	if nome.is_empty():
+		return
+	var faixa := Label.new()
+	faixa.text = nome
+	faixa.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	faixa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	faixa.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	faixa.add_theme_font_size_override("font_size", 34)
+	faixa.add_theme_color_override("font_color", Color("#fff3cf"))
+	faixa.add_theme_color_override("font_outline_color", Color(0.1, 0.07, 0.06, 0.95))
+	faixa.add_theme_constant_override("outline_size", 8)
+	faixa.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	faixa.add_theme_constant_override("shadow_offset_y", 3)
+	_transicao_camada.add_child(faixa)
+	var tela := get_viewport().get_visible_rect().size
+	faixa.size = Vector2(tela.x, 50)
+	faixa.position = Vector2(0, tela.y * 0.22 + 12)
+	faixa.modulate.a = 0.0
+	var tf := faixa.create_tween()
+	tf.tween_interval(0.25)
+	tf.tween_property(faixa, "modulate:a", 1.0, 0.4)
+	tf.parallel().tween_property(faixa, "position:y", tela.y * 0.22, 0.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tf.tween_interval(1.4)
+	tf.tween_property(faixa, "modulate:a", 0.0, 0.4)
+	tf.tween_callback(faixa.queue_free)
+
 func _load_map(map_id: String, spawn_position: Vector2 = Vector2.ZERO) -> void:
 	var resolved_map_id := _resolve_map_id(map_id)
+	if resolved_map_id != _transicao_ultimo_mapa:
+		_anunciar_mapa(resolved_map_id)
 	current_map = resolved_map_id
 	if resolved_map_id == "city_valdoria" and quest_system != null and not _has_world_flag("chegou_valdoria"):
 		quest_system.completed.append("flag:chegou_valdoria")

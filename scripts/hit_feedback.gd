@@ -12,16 +12,18 @@ class_name HitFeedback
 const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 
 # Ajustes (um lugar so para afinar o "peso" dos golpes)
-static var hitstop_min := 0.04
+static var hitstop_min := 0.06
 static var hitstop_max := 0.10
 static var hitstop_time_scale := 0.05
-static var tremida_min := 1.5
-static var tremida_max := 8.0
+static var tremida_min := 4.0   # rodada 1 dos jurados: antes 1,5..8 lia como tremedeira, nao impacto
+static var tremida_max := 14.0
 static var flash_duracao := 0.12
 static var particulas_ativas := true
 static var ativo := true
 
 static var _hitstop_token := 0
+static var _numeros_seguidos := 0
+static var _ultimo_numero_ms := 0
 static var _shake_tween: Tween
 static var _mat_particulas: ParticleProcessMaterial
 static var _tex_particula: Texture2D
@@ -32,18 +34,21 @@ static func golpe(world: Node, camera: Camera2D, alvo: Node2D, de_onde: Vector2,
 		return
 	forca = clampf(forca, 0.0, 1.0)
 	if alvo.has_method("apply_hit_reaction"):
-		alvo.call("apply_hit_reaction", de_onde, lerpf(480.0, 860.0, forca) * (0.6 if area else 1.0))
+		# tranco curto: ~16 px no golpe comum, ~28 no forte (o alcance da espada e 60 px;
+		# antes empurrava ~80 px e o monstro saia do alcance a cada golpe)
+		alvo.call("apply_hit_reaction", de_onde, lerpf(220.0, 380.0, forca) * (0.6 if area else 1.0))
 	if not ativo:
 		return
 	var sprite := _sprite_de(alvo)
 	if sprite != null:
 		piscar(sprite, 1.0)
 	particulas(world, alvo.global_position + Vector2(0, -16), de_onde, forca, cor)
+	GolpeFx.estrela(world, alvo.global_position + Vector2(randf_range(-6, 6), -24), cor, lerpf(22.0, 46.0, forca) * (0.7 if area else 1.0))
+	var dir := de_onde.direction_to(alvo.global_position) if de_onde.distance_to(alvo.global_position) > 1.0 else Vector2.ZERO
 	if area:
-		tremer(camera, lerpf(tremida_min, tremida_max, forca) * 0.45, 0.12)
-		return
+		return  # no golpe em area a pausa e a tremida saem uma vez so (main_companheiros._player_area_attack)
 	hitstop(world, lerpf(hitstop_min, hitstop_max, forca))
-	tremer(camera, lerpf(tremida_min, tremida_max, forca), lerpf(0.10, 0.26, forca))
+	tremer(camera, lerpf(tremida_min, tremida_max, forca), lerpf(0.10, 0.26, forca), dir)
 
 
 static func levar_golpe(camera: Camera2D, alvo: Node2D, forca: float = 0.4) -> void:
@@ -52,7 +57,7 @@ static func levar_golpe(camera: Camera2D, alvo: Node2D, forca: float = 0.4) -> v
 	var sprite := _sprite_de(alvo)
 	if sprite != null:
 		piscar(sprite, 0.7)
-	tremer(camera, lerpf(1.0, 5.0, clampf(forca, 0.0, 1.0)), 0.14)
+	tremer(camera, lerpf(0.8, 1.5, clampf(forca, 0.0, 1.0)), 0.12)  # apanhar: so um toque, para nao virar ruido
 
 
 static func _sprite_de(no: Node) -> CanvasItem:
@@ -108,7 +113,8 @@ static func hitstop(world: Node, duracao: float) -> void:
 	)
 
 
-static func tremer(camera: Camera2D, intensidade: float, duracao: float) -> void:
+# dir: o "soco" vai na direcao do golpe (mais peso que a tremida so aleatoria)
+static func tremer(camera: Camera2D, intensidade: float, duracao: float, dir := Vector2.ZERO) -> void:
 	if camera == null or not is_instance_valid(camera) or not camera.is_inside_tree():
 		return
 	if _shake_tween != null and _shake_tween.is_valid():
@@ -118,7 +124,8 @@ static func tremer(camera: Camera2D, intensidade: float, duracao: float) -> void
 	_shake_tween.tween_method(func(t: float) -> void:
 		if is_instance_valid(camera):
 			var resta := (1.0 - t) * (1.0 - t)
-			camera.offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * intensidade * resta
+			var aleatorio := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
+			camera.offset = (dir * (1.0 if dir != Vector2.ZERO else 0.0) + aleatorio * (0.35 if dir != Vector2.ZERO else 1.0)) * intensidade * resta
 	, 0.0, 1.0, duracao)
 	_shake_tween.tween_callback(func() -> void:
 		if is_instance_valid(camera):
@@ -198,16 +205,19 @@ static func numero(world: Node, pos: Vector2, texto: String, cor: Color, grande:
 	label.text = texto
 	label.z_as_relative = false
 	label.z_index = 3000
-	label.add_theme_font_size_override("font_size", 28 if grande else 19)
-	label.add_theme_color_override("font_color", cor)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	label.add_theme_constant_override("outline_size", 6 if grande else 4)
+	label.add_theme_font_size_override("font_size", 34 if grande else 24)
+	label.add_theme_color_override("font_color", Color("#fff2a8") if cor == Color.WHITE else cor)
+	label.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.05, 0.95))
+	label.add_theme_constant_override("outline_size", 8 if grande else 6)
 	label.pivot_offset = Vector2(20, 12)
 	label.scale = Vector2(0.4, 0.4)
 	world.add_child(label)
-	var lado := -1.0 if randf() < 0.5 else 1.0
+	# numeros seguidos abrem em leque (no golpe em area caiam todos no mesmo ponto)
+	_numeros_seguidos = (_numeros_seguidos + 1) if Time.get_ticks_msec() - _ultimo_numero_ms < 120 else 0
+	_ultimo_numero_ms = Time.get_ticks_msec()
+	var lado := -1.0 if _numeros_seguidos % 2 == 0 else 1.0
 	var x0 := pos.x + randf_range(-8.0, 8.0)
-	var dx := lado * randf_range(14.0, 26.0)
+	var dx := lado * (14.0 + 10.0 * (_numeros_seguidos % 4) + randf_range(0.0, 6.0))
 	var alto := 34.0 if grande else 24.0
 	label.position = Vector2(x0, pos.y)
 	var tw := label.create_tween()

@@ -542,6 +542,8 @@ var forest_kit_data: Dictionary = {}
 var cave_kit_data: Dictionary = {}
 var valdoria_kit_data: Dictionary = {}
 var kit_maps_data: Dictionary = {}  # map_id -> kit lido (cache)
+var _transicao_camada: CanvasLayer  # escurecer + nome da regiao na troca de mapa (main.gd _anunciar_mapa)
+var _transicao_ultimo_mapa := ""
 var terrain_slow_image: Image = null  # mascara de chao lento do kit ("slow_mask")
 var terrain_slow_cell := 16.0
 var terrain_slow_factor := 1.0

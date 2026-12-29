@@ -36,9 +36,10 @@ class_name ProceduralAnimator
 @export_group("Esticar e achatar")
 @export var pulo_esticar := Vector2(0.86, 1.16)
 @export var queda_achatar := Vector2(1.18, 0.84)
-@export var ataque_antecipar := Vector2(1.08, 0.92)
-@export var ataque_golpe := Vector2(0.94, 1.07)
-@export_range(0.0, 12.0, 0.5) var ataque_avanco_px := 5.0
+@export var ataque_antecipar := Vector2(1.1, 0.9)
+@export var ataque_golpe := Vector2(0.92, 1.09)
+@export_range(0.0, 20.0, 0.5) var ataque_avanco_px := 9.0
+@export_range(0.0, 20.0, 0.5) var ataque_inclinar_graus := 7.0  # golpe de lado: inclina para tras no preparo e para frente no golpe
 @export_range(0.02, 0.5, 0.01) var ataque_antecipacao_s := 0.06
 @export_range(0.02, 0.5, 0.01) var ataque_golpe_s := 0.07
 @export_range(0.02, 0.8, 0.01) var ataque_volta_s := 0.16
@@ -141,7 +142,7 @@ func antecipar(direcao: Vector2 = Vector2.ZERO, duracao: float = -1.0) -> void:
 	var d := direcao.normalized() if direcao.length() > 0.01 else Vector2.ZERO
 	_tocar_esticar([[ataque_antecipar, t, Tween.EASE_OUT]])
 	if d != Vector2.ZERO and ataque_avanco_px > 0.0:
-		_tocar_empurrao([[-d * ataque_avanco_px * 0.6, t]], 0.0)
+		_tocar_empurrao([[-d * ataque_avanco_px * 0.45, t]], -_inclinar_para(d) * 0.6)
 
 
 func golpear(direcao: Vector2 = Vector2.ZERO, duracao: float = -1.0) -> void:
@@ -149,13 +150,19 @@ func golpear(direcao: Vector2 = Vector2.ZERO, duracao: float = -1.0) -> void:
 	var d := direcao.normalized() if direcao.length() > 0.01 else Vector2.ZERO
 	_tocar_esticar([[ataque_golpe, t, Tween.EASE_OUT]], Tween.TRANS_EXPO)
 	if d != Vector2.ZERO and ataque_avanco_px > 0.0:
-		_tocar_empurrao([[d * ataque_avanco_px, t]], 0.0)
+		_tocar_empurrao([[d * ataque_avanco_px, t]], _inclinar_para(d))
 
 
 func recuperar(duracao: float = -1.0) -> void:
 	var t := ataque_volta_s if duracao <= 0.0 else duracao
 	_tocar_esticar([[Vector2.ONE, t, Tween.EASE_IN_OUT]])
 	_tocar_empurrao([[Vector2.ZERO, t]], 0.0)
+	if _tween_recuo != null and _tween_recuo.is_valid():
+		_tween_recuo.parallel().tween_property(self, "_tranco_graus", 0.0, t).set_trans(Tween.TRANS_QUAD)
+
+
+func _inclinar_para(d: Vector2) -> float:
+	return ataque_inclinar_graus * signf(d.x) if absf(d.x) > 0.5 else 0.0
 
 
 ## Recuo ao levar dano: o desenho e empurrado para longe de quem bateu e volta.

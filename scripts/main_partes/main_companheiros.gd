@@ -604,6 +604,11 @@ func _player_attack(power: float, radius: float, skill_id: String) -> void:
 		multiplier *= crit_mult
 	var enemy := _get_closest_enemy_in_range(radius)
 	if enemy == null:
+		# golpe no vazio tambem risca o ar (o golpe aparece mesmo sem acertar)
+		if skill_id == "basic_attack" and player.class_name_selected != "Arqueiro":
+			var sem_arma := str(player.inventory.equipment.get("weapon", "")).is_empty()
+			GolpeFx.arco(world, player.global_position + Vector2(0, -22), player.last_move_dir,
+				Color(1.0, 0.85, 0.45) if sem_arma else Color(0.6, 0.8, 1.0), 40.0 if sem_arma else 66.0, 120.0 if sem_arma else 170.0, 16.0 if sem_arma else 26.0)
 		_flash("Ataque errou: aproxime-se ou mire melhor.")
 		return
 	if _is_point_in_safe_zone(enemy.global_position):
@@ -666,6 +671,12 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 			pet_allowed_target = target
 	_dismount_current_mount("Voce desceu da montaria para lutar.")
 	_spawn_area_effect(center, radius, skill_id)
+	HitFeedback.hitstop(world, 0.08)
+	HitFeedback.tremer(player_camera, 10.0, 0.22)
+	if center == player.global_position:
+		GolpeFx.anel(world, center, radius, _cor_do_golpe(skill_id))
+		if skill_id == "blade_spin":  # a lamina da uma volta inteira em torno do heroi
+			GolpeFx.arco(world, center + Vector2(0, -18), player.last_move_dir, _cor_do_golpe(skill_id), radius * 0.72, 360.0, 34.0)
 	var tree := get_tree()
 	if tree == null:
 		return
@@ -706,6 +717,20 @@ func _player_dash(distance: float, skill_id: String) -> void:
 		dir = Vector2.DOWN
 	player.global_position += dir.normalized() * distance
 	_spawn_dash_effect(start, player.global_position, skill_id)
+	GolpeFx.risco(world, start + Vector2(0, -20), player.global_position + Vector2(0, -20), _cor_do_golpe(skill_id))
+	GolpeFx.fantasmas(player, player.sprite, 0.25, _cor_do_golpe(skill_id))
+
+func _cor_do_golpe(skill_id: String) -> Color:
+	match Sistemico.elemento_da_habilidade(skill_id):
+		"fogo":
+			return Color(1.0, 0.5, 0.18)
+		"gelo":
+			return Color(0.55, 0.85, 1.0)
+		"raio":
+			return Color(0.75, 0.8, 1.0)
+		"veneno":
+			return Color(0.55, 1.0, 0.35)
+	return Color(0.6, 0.8, 1.0)
 
 func _player_self_effect(skill_id: String) -> void:
 	_enter_combat_dismount("Voce desceu da montaria para lutar.")

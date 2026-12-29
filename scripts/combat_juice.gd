@@ -22,6 +22,16 @@ static func on_enemy_hit(world: Node, camera: Camera2D, enemy: Node2D, from_pos:
 	if area:
 		forca = 0.5 if killed else 0.25
 	HitFeedback.golpe(world, camera, enemy, from_pos, forca, area)
+	# som do acerto (2026-12-29): antes o golpe que acertava soava igual ao golpe no vazio
+	if heavy or area:
+		AudioManager.play_sfx("impacto_forte", 1.0, 0.04, 0.85, 1.0)
+	else:
+		AudioManager.play_sfx("impacto", 1.0, 0.04, 0.9, 1.1)
+	AudioManager.abaixar_ambiente()
+	if killed:
+		AudioManager.play_sfx("morte_javali", 0.9, 0.08, 0.85, 1.15)
+	if killed and enemy != null and is_instance_valid(enemy):
+		GolpeFx.marca(world, enemy.global_position, Color(0.9, 0.3, 0.2), 34.0)
 
 
 static func hitstop(world: Node, duration: float) -> void:

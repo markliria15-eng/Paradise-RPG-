@@ -165,13 +165,21 @@ func _spawn_basic_attack_effect(enemy: Enemy) -> void:
 		return
 	# rastro da arma na direcao do golpe (arqueiro atira: sem rastro de lamina)
 	var centro_golpe := player.global_position + Vector2(0, -22)
+	var dir_golpe := centro_golpe.direction_to(enemy.global_position)
+	var sem_arma := str(player.inventory.equipment.get("weapon", "")).is_empty()
 	match player.class_name_selected:
 		"Arqueiro":
 			pass
 		"Maga de Fogo", "Maga", "Mago":
-			HitFeedback.rastro(world, centro_golpe, centro_golpe.direction_to(enemy.global_position), Color(1.0, 0.55, 0.2), 30.0, 120.0)
+			GolpeFx.arco(world, centro_golpe, dir_golpe, Color(1.0, 0.5, 0.18), 62.0, 130.0, 20.0)
 		_:
-			HitFeedback.rastro(world, centro_golpe, centro_golpe.direction_to(enemy.global_position), Color(0.85, 0.9, 1.0))
+			# combo de 3: o terceiro golpe sai maior; o soco do outro braco varre ao contrario
+			var final := 1.25 if player.golpe_combo == 2 else 1.0
+			var sentido := -1.0 if player.soco_espelhado else 1.0
+			if sem_arma:
+				GolpeFx.arco(world, centro_golpe, dir_golpe, Color(1.0, 0.85, 0.45), 40.0 * final, 120.0, 16.0 * final, sentido)  # soco
+			else:
+				GolpeFx.arco(world, centro_golpe, dir_golpe, Color(0.6, 0.8, 1.0), 66.0 * final, 170.0, 26.0 * final)
 	match player.class_name_selected:
 		"Mago":
 			_spawn_travel_projectile("basic_magic", enemy, "res://assets/sprites/effect_arcane_projectile.png", 0.20)
@@ -310,13 +318,15 @@ const MAGIA_POR_HABILIDADE := {
 }
 
 func _spawn_area_effect(center: Vector2, radius: float, skill_id: String) -> void:
-	if MAGIA_POR_HABILIDADE.has(skill_id):
+	if MAGIA_POR_HABILIDADE.has(skill_id) and skill_id != "blade_spin":  # giro de espada usa o GolpeFx (vento pixelado cobria tudo)
 		var m: Array = MAGIA_POR_HABILIDADE[skill_id]
 		var preset := MagiaEfeito.preset(str(m[0]))
 		if str(m[1]) == "tornado":
 			MagiaEfeito.tornado(world, center, preset, radius * 0.7, 1.1)
 		else:
 			MagiaEfeito.explosao(world, center, preset, radius)
+	if player != null and center == player.global_position:
+		return  # golpe em volta do heroi: o anel do GolpeFx substitui o circulo e o brilho pixelado
 	var line := Line2D.new()
 	line.width = 5.0
 	line.closed = true
@@ -330,7 +340,7 @@ func _spawn_area_effect(center: Vector2, radius: float, skill_id: String) -> voi
 	world.add_child(line)
 	var pulse := Sprite2D.new()
 	pulse.texture = load(_impact_texture_for(skill_id))
-	pulse.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pulse.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR  # ampliado ate ~2x: sem serrilhado
 	pulse.global_position = center
 	pulse.scale = Vector2(0.46, 0.46)
 	pulse.modulate = Color(1, 1, 1, 0.70)

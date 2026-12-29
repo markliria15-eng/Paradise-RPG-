@@ -24,11 +24,17 @@ const GRADIENTE := "res://assets/atmosfera/ciclo_cores.tres"
 @export var horario_travado := {"bat_cave": 0.0, "crystal_mines": 0.0}
 ## Quanto a cor do ciclo pesa (0 = desliga o efeito, 1 = total).
 @export_range(0.0, 1.0, 0.05) var intensidade := 1.0
+## Filtro de cor do mundo (assets/shaders/filtro_cor.gdshader): menos saturado, interface intacta.
+@export var filtro_ativo := true
+@export_range(0.0, 1.5, 0.02) var filtro_saturacao := 0.62   # "natural com contraste" (2026-12-29)
+@export_range(0.5, 1.6, 0.02) var filtro_contraste := 1.22
+@export_range(0.0, 1.0, 0.02) var filtro_vinheta := 0.36
 
 var hora := 8.0
 var cores: Gradient
 var mapa_atual := ""
 var _modulador: CanvasModulate
+var _filtro: CanvasLayer
 var _periodo := ""
 var _desvio_real := 0.0  # atalhos de teste no modo REAL somam horas aqui
 
@@ -48,7 +54,42 @@ func anexar(no_jogo: Node) -> void:
 	_modulador = CanvasModulate.new()
 	_modulador.name = "CicloDiaNoite"
 	no_jogo.add_child(_modulador)
+	_criar_filtro(no_jogo)
 	_aplicar()
+
+# Camada 1 na primeira posicao do no do jogo: desenha depois do mundo (camada 0) e antes da
+# interface (camada 1 em posicao mais alta e camadas maiores).
+func _criar_filtro(no_jogo: Node) -> void:
+	if _filtro != null and is_instance_valid(_filtro):
+		_filtro.queue_free()
+	_filtro = null
+	if not filtro_ativo:
+		return
+	var sh := load("res://assets/shaders/filtro_cor.gdshader") as Shader
+	if sh == null:
+		return
+	_filtro = CanvasLayer.new()
+	_filtro.name = "FiltroCor"
+	_filtro.layer = 1
+	var r := ColorRect.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("saturacao", filtro_saturacao)
+	m.set_shader_parameter("contraste", filtro_contraste)
+	m.set_shader_parameter("vinheta", filtro_vinheta)
+	r.material = m
+	_filtro.add_child(r)
+	no_jogo.add_child(_filtro)
+	no_jogo.move_child(_filtro, 0)
+
+func ligar_filtro(ligado: bool) -> void:
+	filtro_ativo = ligado
+	if _filtro != null and is_instance_valid(_filtro):
+		_filtro.visible = ligado
+	elif ligado and _modulador != null and is_instance_valid(_modulador):
+		_criar_filtro(_modulador.get_parent())
 
 func entrar_mapa(map_id: String) -> void:
 	mapa_atual = map_id
