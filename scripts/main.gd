@@ -290,7 +290,7 @@ func _activate_tap_controls(pos: Vector2) -> bool:
 	for item_name in potion_buttons.keys():
 		var entry: Dictionary = potion_buttons[item_name]
 		var button := entry.get("button", null) as Button
-		if button != null and Rect2(button.global_position, button.size).has_point(pos):
+		if button != null and button.visible and Rect2(button.global_position, button.size).has_point(pos):
 			_use_potion_item(str(entry.get("item", item_name)))
 			return true
 	return false
@@ -895,6 +895,8 @@ func _build_ui() -> void:
 	hp_label.add_theme_constant_override("shadow_offset_x", 1)
 	hp_label.add_theme_constant_override("shadow_offset_y", 1)
 	hp_label.add_theme_font_size_override("font_size", 14)
+	hp_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	hp_label.add_theme_constant_override("outline_size", 4)
 	ui.add_child(hp_label)
 	hp_bar = _make_texture_progress_bar_layers("hp", HUD_HP_BAR_POS, HUD_BAR_SIZE, 92)
 	mana_label = Label.new()
@@ -907,6 +909,8 @@ func _build_ui() -> void:
 	mana_label.add_theme_constant_override("shadow_offset_x", 1)
 	mana_label.add_theme_constant_override("shadow_offset_y", 1)
 	mana_label.add_theme_font_size_override("font_size", 14)
+	mana_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	mana_label.add_theme_constant_override("outline_size", 4)
 	ui.add_child(mana_label)
 	mana_bar = _make_texture_progress_bar_layers("mp", HUD_MP_BAR_POS, HUD_BAR_SIZE, 92)
 	xp_value_label = Label.new()
@@ -919,6 +923,8 @@ func _build_ui() -> void:
 	xp_value_label.add_theme_constant_override("shadow_offset_x", 1)
 	xp_value_label.add_theme_constant_override("shadow_offset_y", 1)
 	xp_value_label.add_theme_font_size_override("font_size", 14)
+	xp_value_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	xp_value_label.add_theme_constant_override("outline_size", 4)
 	ui.add_child(xp_value_label)
 	xp_bar = _make_texture_progress_bar_layers("xp", HUD_XP_BAR_POS, HUD_BAR_SIZE, 92)
 	message_label = Label.new()

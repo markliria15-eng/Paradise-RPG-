@@ -83,6 +83,8 @@ func _load_hud_layout() -> void:
 	hud_skills_scale = clampf(float(data.get("skills_scale", 1.0)), 0.65, 1.55)
 	hud_potions_offset = _vector2_from_value(data.get("potions_offset", []), Vector2.ZERO)
 	hud_potions_scale = clampf(float(data.get("potions_scale", 1.0)), 0.65, 1.55)
+	# chave nova: hud_layout.json antigo nao tem, usa o padrao (esconder vazias)
+	hud_mostrar_pocoes_vazias = bool(data.get("mostrar_pocoes_vazias", false))
 	if data.has("zoom"):
 		hud_zoom_index = _zoom_index_proximo(float(data.get("zoom", 1.0)))
 	elif data.has("zoom_index"):
@@ -105,6 +107,7 @@ func _save_hud_layout() -> void:
 		"skills_scale": hud_skills_scale,
 		"potions_offset": _vector2_to_array(hud_potions_offset),
 		"potions_scale": hud_potions_scale,
+		"mostrar_pocoes_vazias": hud_mostrar_pocoes_vazias,
 		"zoom": float(CAMERA_ZOOMS[clampi(hud_zoom_index, 0, CAMERA_ZOOMS.size() - 1)])
 	}
 	var file := FileAccess.open(HUD_LAYOUT_PATH, FileAccess.WRITE)
@@ -161,6 +164,8 @@ func _build_potion_bar() -> void:
 		count_label.add_theme_constant_override("shadow_offset_x", 1)
 		count_label.add_theme_constant_override("shadow_offset_y", 1)
 		count_label.add_theme_font_size_override("font_size", 14)
+		count_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		count_label.add_theme_constant_override("outline_size", 4)
 		count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(count_label)
 		button.pressed.connect(func() -> void:
@@ -1933,6 +1938,18 @@ func _show_hud_editor(force_refresh: bool = false) -> void:
 	grid.add_child(_hud_editor_row("Botao ataque", "attack"))
 	grid.add_child(_hud_editor_row("Habilidades", "skills"))
 	grid.add_child(_hud_editor_row("Pocoes", "potions"))
+	var vazias := CheckBox.new()
+	vazias.text = "Mostrar pocoes vazias"
+	vazias.focus_mode = Control.FOCUS_NONE
+	vazias.button_pressed = hud_mostrar_pocoes_vazias
+	vazias.add_theme_color_override("font_color", Color("#f2ebd3"))
+	vazias.add_theme_font_size_override("font_size", 14)
+	vazias.toggled.connect(func(ligado: bool) -> void:
+		hud_mostrar_pocoes_vazias = ligado
+		_save_hud_layout()
+		_update_potion_buttons()
+	)
+	box.add_child(vazias)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
 	box.add_child(actions)
@@ -2589,3 +2606,6 @@ func _update_potion_buttons() -> void:
 		if count_label != null:
 			count_label.text = "x%d" % amount
 			count_label.modulate = Color(1, 1, 1, 1.0 if amount > 0 else 0.42)
+		# atalho vazio fica escondido, salvo opcao do jogador ou editor do HUD aberto (para posicionar)
+		var editor_hud_aberto := panel != null and panel.visible and current_panel == "hud_editor"
+		button.visible = amount > 0 or hud_mostrar_pocoes_vazias or editor_hud_aberto

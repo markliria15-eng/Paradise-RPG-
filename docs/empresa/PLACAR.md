@@ -5,7 +5,8 @@
 | Ciclo | Data | Vídeo e animação | Som | Gráfico | Média | O que mudou |
 |---|---|---|---|---|---|---|
 | 0 | 2026-12-29 | 4,6 | 4,0 | 5,4 | 4,7 | Primeira avaliação, antes da empresa |
-| 1 | 2026-12-29 | a julgar | a julgar | a julgar | | Som novo (acerto, morte, esquiva, giro, passos, buses, ambiente sem buraco); sombras de contato (a imagem estava vazia); monstros cercam em vez de empilhar, com aviso vermelho e bote; nomes e barras só no alvo; números de dano maiores e em leque; tremida e pausa com peso; fade e nome da região na troca de mapa. A cor "natural com contraste" foi rejeitada pelo dono (esmaecia) e desligada |
+| 1 | 2026-12-29 | 5,0 | 4,3 | 5,6 | 5,0 | Som novo (acerto, morte, esquiva, giro, passos, buses, ambiente sem buraco); sombras de contato (a imagem estava vazia); monstros cercam em vez de empilhar, com aviso vermelho e bote; nomes e barras só no alvo; números de dano maiores e em leque; tremida e pausa com peso; fade e nome da região na troca de mapa. A cor "natural com contraste" foi rejeitada pelo dono (esmaecia) e desligada |
+| 2 | 2026-12-29 | 5,1 | 5,6 | 5,7 | 5,5 | Robô jogador (QA, 6,5); erro de z_index do aviso vermelho achado pelo robô e corrigido (7,0); vozes dos javalis posicionais com ducking (1ª tentativa 5,0 desfeita, agente novo refez: 6,0); ambiente de Eldoria sem o sino de 392 Hz e sem estalo no loop, floresta com vento, galhos e pássaros em 2 distâncias (6,5); HUD esconde poções vazias e contorno nos números (6,0) |
 
 ## Tetos previstos pelos jurados no ciclo 0
 

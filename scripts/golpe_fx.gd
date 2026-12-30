@@ -18,7 +18,8 @@ static func _novo(world: Node, tipo: String, pos: Vector2, z: int, somar := true
 	var n: Node2D = DESENHO.new()
 	n.tipo = tipo
 	n.z_as_relative = false
-	n.z_index = z
+	# z vem as vezes da altura no mapa (aviso do monstro); o Godot so aceita -4096..4096
+	n.z_index = clampi(z, RenderingServer.CANVAS_ITEM_Z_MIN, RenderingServer.CANVAS_ITEM_Z_MAX)
 	if somar:
 		var m := CanvasItemMaterial.new()
 		m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD

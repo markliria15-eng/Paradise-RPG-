@@ -7,6 +7,7 @@ eventos (gaivotas, sinos, gotas) dao a volta no fim, entao o loop emenda sem cor
 uso: python tools/audio/gerar_som_ambiente.py [mapa ...]
 Grava: assets/audio/ambiente/<mapa>.ogg (estereo, 22050 Hz, 40 s; precisa de ffmpeg)
 """
+import re
 import subprocess
 import sys
 import tempfile
@@ -139,6 +140,99 @@ def sino(vol, f=520, vezes=2, decay=3.5, lp=3000):
         s = tone([f, f * 2.0, f * 2.76, f * 5.4], [1, 0.5, 0.35, 0.12], decay * 1.6, decay)
         place(tr, band(s, 100, lp), t0, rng.uniform(-0.5, 0.5))
     return vol * reverb(tr, 2.2, 0.5)
+
+
+def sinos_raros(vol, vezes=3, notas=(523.3, 587.3, 659.3, 784.0, 880.0, 1046.5), decay=0.55, dur=2.4):
+    """sininhos distantes: poucos toques, cada um numa altura, som some em <= 2,5 s (sem tom fixo)"""
+    tr = np.zeros((2, N))
+    alturas = rng.permutation(len(notas))[:vezes]
+    for t0, k in zip(np.sort(rng.uniform(0, DUR, vezes)), alturas):
+        f = notas[k] * rng.uniform(0.995, 1.005)
+        s = tone([f, f * 2.0, f * 2.76, f * 5.4], [1, 0.4, 0.25, 0.06], dur, decay, 0.003)
+        s *= np.minimum(1, (dur - np.arange(len(s)) / SR) / 0.3)  # cauda zera antes de dur
+        place(tr, band(s, 300, 4000), t0, rng.uniform(-0.6, 0.6), rng.uniform(0.6, 1))
+    return vol * reverb(tr, 0.9, 0.3)
+
+
+def rajadas_copas(vol):
+    """rajadas de vento nas copas: envelope lento (LFOs inteiros no loop) abrindo o ronco e as folhas"""
+    e = np.zeros(N)
+    for k in (1, 2, 3, 5, 7):
+        e += rng.uniform(0.5, 1) / k ** 0.5 * np.sin(2 * np.pi * k * T / DUR + rng.uniform(0, 6.3))
+    e = (e - e.min()) / (e.max() - e.min())
+    gust = e ** 2.2
+    ronco = noise(220, 1100, -0.4) * (0.15 + 0.85 * gust)
+    folhas_alto = noise(1800, 7500, -0.3) * (0.05 + 0.95 * np.roll(gust, int(0.4 * SR)) ** 1.4)
+    return vol * (ronco * 0.7 + folhas_alto * 0.45)
+
+
+def galho_picapau(vol):
+    """estalo de galho e pica-pau batendo, raros e longe (filtrado + muita reverberacao)"""
+    tr = np.zeros((2, N))
+    for t0 in rng.uniform(0, DUR, 2):  # galhos
+        n = int(0.06 * SR)
+        s = np.zeros(n)
+        for _ in range(rng.integers(3, 6)):
+            i = rng.integers(0, n - 80)
+            m = rng.integers(20, 70)
+            s[i:i + m] += rng.standard_normal(m) * np.exp(-np.arange(m) / 12)
+        s += tone([rng.uniform(700, 1300)], [0.5], 0.06, 0.02, 0.0005)
+        place(tr, band(s, 300, 2600), t0, rng.uniform(-0.9, 0.9), rng.uniform(0.6, 1))
+    for t0 in rng.uniform(0, DUR, 2):  # pica-pau: rajada de 12-20 batidas que desacelera
+        f = rng.uniform(900, 1500)
+        pan = rng.uniform(-0.9, 0.9)
+        t, gap = 0.0, rng.uniform(0.045, 0.055)
+        for k in range(rng.integers(12, 21)):
+            knock = tone([f, f * 1.62, f * 2.4], [1, 0.4, 0.15], 0.05, 0.009, 0.0005)
+            knock += 0.3 * rng.standard_normal(len(knock)) * np.exp(-np.arange(len(knock)) / 40)
+            place(tr, band(knock, 300, 2800), t0 + t, pan, 0.9 - 0.025 * k)
+            t += gap
+            gap *= 1.012
+    return vol * norm(reverb(tr, 2.0, 0.65, 200, 3000))
+
+
+def canto(f0):
+    """uma frase de passaro com contorno de altura, trinado e envelope assimetrico (nao e bipe)"""
+    kind = rng.integers(0, 4)
+    sil = []
+    if kind == 0:  # trinado rapido
+        d = rng.uniform(0.03, 0.05)
+        sil = [(f0 * rng.uniform(0.97, 1.03), f0 * 1.25, d) for _ in range(rng.integers(6, 14))]
+        gap = d * rng.uniform(0.3, 0.6)
+    elif kind == 1:  # assobio de duas notas (ti-tuu)
+        sil = [(f0 * 1.15, f0 * 1.1, rng.uniform(0.12, 0.2)), (f0 * 0.85, f0 * 0.8, rng.uniform(0.18, 0.28))]
+        gap = rng.uniform(0.05, 0.1)
+    elif kind == 2:  # gorjeio que sobe e desce
+        sil = [(f0 * rng.uniform(0.8, 1.2), f0 * rng.uniform(0.7, 1.4), rng.uniform(0.06, 0.15)) for _ in range(rng.integers(3, 7))]
+        gap = rng.uniform(0.02, 0.06)
+    else:  # chamado curto repetido
+        sil = [(f0 * 1.3, f0 * 0.9, 0.05)] * int(rng.integers(2, 5))
+        gap = rng.uniform(0.12, 0.2)
+    parts = []
+    fm_f, fm_d = rng.uniform(25, 60), rng.uniform(0.01, 0.05)
+    for fa, fb, d in sil:
+        t = np.arange(int(d * SR)) / SR
+        x = t / d
+        f = fa + (fb - fa) * (0.5 - 0.5 * np.cos(np.pi * x)) + fa * fm_d * np.sin(2 * np.pi * fm_f * t)
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        env = np.minimum(x / 0.12, 1) * (1 - x) ** 1.5 * (0.85 + 0.15 * np.sin(2 * np.pi * 70 * t))
+        s = (np.sin(ph) + 0.12 * np.sin(2 * ph) + 0.04 * np.sin(3 * ph)) * env
+        s += 0.04 * band(rng.standard_normal(len(t)), 2000, 9000) * env
+        parts += [s, np.zeros(int(gap * SR * rng.uniform(0.8, 1.2)))]
+    return np.concatenate(parts)
+
+
+def passaros_camada(vol, n, longe=False):
+    """perto: seco e brilhante; longe: abafado, mais baixo e com reverberacao"""
+    tr = np.zeros((2, N))
+    for t0 in np.sort(rng.uniform(0, DUR, n)):
+        f0 = rng.uniform(2200, 4200) if longe else rng.uniform(2600, 5000)
+        s = canto(f0)
+        if longe:
+            s = band(s, 900, 3200)
+        place(tr, s, t0, rng.uniform(-1, 1) if longe else rng.uniform(-0.7, 0.7), rng.uniform(0.5, 1))
+    tr = norm(reverb(tr, 2.2, 0.6, 400, 4000)) if longe else norm(reverb(tr, 0.35, 0.08, 800, 9000))
+    return vol * tr
 
 
 def rangido(vol):
@@ -382,28 +476,63 @@ MAPAS = {
                             sussurros(0.06)],
     "city_valdoria": lambda: [ondas(0.55), agua_cais(0.35), gaivotas(0.42), vento(0.25, 200, 900),
                               rangido(0.14), sino(0.22, 610, 2), conversas(0.16), martelo(0.10), sino(0.10, 98, 1, 5, 600)],
-    "city_eldoria": lambda: [fonte(0.42), passaros(0.38), vento(0.22), conversas(0.18), martelo(0.12), sino(0.25, 392, 1, 5)],
-    "forest_boars": lambda: [vento(0.38, 180, 900), folhas(0.18), passaros(0.42, True), insetos(0.10), riacho(0.18),
-                             grunhidos(0.14), uivo(0.12)],
+    "city_eldoria": lambda: [fonte(0.42), passaros(0.38), vento(0.22), conversas(0.18), martelo(0.12), sinos_raros(0.16)],
+    "forest_boars": lambda: [vento(0.30, 180, 900), rajadas_copas(0.30), folhas(0.14), passaros_camada(0.36, 12),
+                             passaros_camada(0.20, 18, longe=True), galho_picapau(0.16), insetos(0.10), riacho(0.18),
+                             grunhidos(0.14), uivo(0.03)],
     "bat_cave": lambda: [gotas(0.55), vento(0.22, 60, 300), drone(0.16), morcegos(0.22), asas(0.14), pedras(0.12), riacho(0.08)],
     "arcane_ruins": lambda: [vento(0.30, 120, 600), zumbido_magico(0.22), cristais(0.30), sussurros(0.14), descargas(0.12)],
 }
 
 
+# loudness integrada (ffmpeg ebur128) que cada mapa deve manter; mapas fora daqui usam pico 0.8
+ALVO_LUFS = {"city_eldoria": -13.2, "forest_boars": -17.6}
+EMENDA = int(0.03 * SR)  # fade curto nas pontas: o loop fecha perto do zero, sem estalo
+
+
+def lufs(path):
+    r = subprocess.run(["ffmpeg", "-nostats", "-i", str(path), "-filter_complex", "ebur128", "-f", "null", "-"],
+                       capture_output=True, text=True).stderr
+    return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", r)[-1])
+
+
+def emenda(mix):
+    """gira o loop (circular) para o trecho mais quieto e fecha as pontas em zero"""
+    w = int(0.05 * SR)
+    e = np.convolve(np.pad((mix ** 2).sum(0), (0, w), mode="wrap"), np.ones(w), "valid")[:N]
+    mix = np.roll(mix, -(int(np.argmin(e)) + w // 2), axis=1)
+    ramp = np.sin(0.5 * np.pi * np.arange(EMENDA) / EMENDA) ** 2
+    mix[:, :EMENDA] *= ramp
+    mix[:, -EMENDA:] *= ramp[::-1]
+    return mix
+
+
 def write(name, layers):
-    mix = sum(layers)
+    mix = emenda(sum(layers))
     mix = mix / (np.abs(mix).max() + 1e-9) * 0.8
-    pcm = (mix.T * 32767).astype("<i2")
+    out = OUT / f"{name}.ogg"
     with tempfile.TemporaryDirectory() as tmp:
         wav_path = Path(tmp) / f"{name}.wav"
-        with wave.open(str(wav_path), "wb") as w:
-            w.setnchannels(2)
-            w.setsampwidth(2)
-            w.setframerate(SR)
-            w.writeframes(pcm.tobytes())
-        out = OUT / f"{name}.ogg"
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav_path), "-c:a", "libvorbis", "-q:a", "3", str(out)], check=True)
-    print(name, out.stat().st_size // 1024, "KB")
+        for _ in range(4):
+            pcm = (np.clip(mix, -1, 32767 / 32768).T * 32767).astype("<i2")
+            with wave.open(str(wav_path), "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(SR)
+                w.writeframes(pcm.tobytes())
+            # comprimento exato em amostras: o Vorbis nao ganha nem perde frames na emenda
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav_path), "-c:a", "libvorbis", "-q:a", "3",
+                            "-af", f"apad=whole_len={N},atrim=end_sample={N}", str(out)], check=True)
+            if name not in ALVO_LUFS:
+                break
+            diff = ALVO_LUFS[name] - lufs(out)
+            if abs(diff) <= 0.15:
+                break
+            mix = mix * 10 ** (diff / 20)
+            pk = np.abs(mix).max()
+            if pk > 0.97:  # limitador suave so nos picos raros
+                mix = np.where(np.abs(mix) > 0.8, np.sign(mix) * (0.8 + 0.17 * np.tanh((np.abs(mix) - 0.8) / 0.17)), mix)
+        print(name, out.stat().st_size // 1024, "KB", f"{lufs(out):.1f} LUFS" if name in ALVO_LUFS else "")
 
 
 if __name__ == "__main__":

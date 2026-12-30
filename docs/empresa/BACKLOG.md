@@ -29,6 +29,30 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [mobs] Correções: papel decidido todo quadro (colado no herói sem ficha ficava parado para sempre); vaga no anel por contador (o `id % 8` repetia e juntava vários no mesmo lugar); separação 64 px.
 - Teste automático: +6 checagens (66 OK). Gravação: `tests/empresa/demo_cinco_tecnicas.tscn` (etiquetas de papel só na gravação).
 
+## Feito no ciclo 2 (2026-12-29 noite)
+
+- [qa] **Robô jogador** (`tests/robo_jogador.gd/.tscn`): roda offline, protege o save, anda até portais e 8 pontos por mapa, mata 5 javalis e tenta a Espada de Ferro; relatório em `user://robo/relatorio.json` e linha `ROBO: OK n / PROBLEMAS m`. Usa `Engine.time_scale` 4 (`-- --tempo-real` desliga). Nota 6,5. **feito (2)**
+- [vídeo] Erro achado pelo robô: o arco vermelho do aviso do monstro usava a altura no mapa como `z_index` e passava de 4096 na parte baixa da floresta (SCRIPT ERROR). `golpe_fx.gd::_novo` agora limita o z. Nota 7,0. **feito (2)**
+- [som] Vozes dos javalis (aviso, guincho da investida, investida, dor; `mob_grunhido` para os outros), posicionais (`AudioManager.play_sfx_em`, pool de 6, máx. 3 vozes, -9 dB, ducking -5 dB no acerto), opções "Vozes dos monstros" e "Som posicional" nas configurações. 1ª tentativa levou 5,0 (síntese óbvia, mixagem +3 LU) e foi desfeita; agente novo refez: 6,0. **feito (2)**
+- [som] Ambiente: Eldoria sem o sino fixo de 392 Hz e sem estalo na emenda do loop (0,21 → 0,007 FS); floresta com rajadas nas copas, galho/pica-pau raro e pássaros perto/longe, uivo baixado; LUFS mantido. Nota 6,5. **feito (2)**
+- [ui] Atalhos de poção vazios escondidos (aparecem no editor do HUD ou com "Mostrar pocoes vazias", salvo no `hud_layout.json`); contorno preto nos números de vida, mana, XP e poções. Nota 6,0 (contorno quase não se vê; o tamanho da fonte é o problema). **feito (2)**
+
+## Achados do robô jogador (ciclo 2), para a equipe Mapas conferir à mão
+
+- Eldoria: pontos (2822, 426) e (68, 3497) estão "livres" em `_is_point_blocked` mas sem rota a partir do spawn (área isolada ou buraco na máscara).
+- Eldoria: andando reto do spawn para os portais de Floresta e Valdoria (y=5590) o herói para em y≈4800; existe rota contornando (provavelmente pelo deck). Conferir se o caminho é claro para o jogador.
+- Falta pathfinding (AStar/navmesh) para o robô contornar paredes; os outros travamentos são do robô andar em linha reta.
+- Espada de Ferro: herói novo tem Ferreiro nível 1 (receita pede 2) e nenhum material. Medir o tempo real até a espada quando o robô souber minerar/comprar.
+
+## Crítica dos jurados no ciclo 2 (maior ganho para o próximo)
+
+- [vídeo] Pacote de impacto: brilho branco de 2 quadros no atingido, número de dano que cresce e salta com cor por tipo, poeira/faísca, morte do javali com tombo, fumaça e drop que pula (junta com o item 14). Rastro de arma forte e onda de choque no golpe em área.
+- [gráfico] Herói minúsculo e "quase nu": contorno escuro de 1 px em herói e monstros, roupa inicial visível, escala +15–20%. Javalis viram massa marrom no combate.
+- [ui] Fonte do HUD 1,5× e mais grossa; arco fixo de atalhos com encaixes discretos nos ocultos; nome de item no chão com placa escura e só perto do herói.
+- [gráfico] Eldoria: flores densas e uniformes viram ruído; agrupar em manchas com grama livre; ipê dourado saturado compete com tudo.
+- [som] Vozes viraram ruído soprado e quase somem sob os golpes: dar altura (pitch) aos roncos sem voltar a bipe, subir ~1,5 dB; emenda seca da dor em ~0,23 s; camada de insetos de 4600 Hz picotada no `forest_boars` (envelope suave e aleatório); a cidade ficou ~4 dB mais baixa na gravação, conferir `AMBIENT_GAIN`/mixagem; regerar `impacto_forte.wav` (estouro de int16) com `python3 tools/audio/gerar_efeitos.py impacto_forte`.
+- [som] Gravações reais CC0 seriam o salto maior, mas a rede desta sessão só alcança GitHub/npm/pip.
+
 ## Pesquisa do dono (reels de 2026-12-29), ver `referencia_reel.md`
 
 Próximos itens que saíram dela, em ordem (todos com antes/depois para o dono):
@@ -44,7 +68,7 @@ Próximos itens que saíram dela, em ordem (todos com antes/depois para o dono):
 ## A fazer
 
 ### Robô jogador (QA): urgente, o dono pediu
-1. [qa] Criar `tests/robo_jogador.gd/.tscn`, um robô que joga sozinho, no modo offline e sem mexer no save. Para cada mapa ativo (`city_eldoria`, `forest_boars`):
+1. [qa] **feito (2)**, ver acima. Criar `tests/robo_jogador.gd/.tscn`, um robô que joga sozinho, no modo offline e sem mexer no save. Para cada mapa ativo (`city_eldoria`, `forest_boars`):
    - anda até cada portal e até pontos espalhados do mapa;
    - mede quanto tempo leva;
    - acusa onde ficou parado mais de 3 s, ou seja, caminho bloqueado;

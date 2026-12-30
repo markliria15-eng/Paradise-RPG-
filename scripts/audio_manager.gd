@@ -9,6 +9,12 @@ const ALIASES := {"ui_click": "clique", "ui_open": "abrir", "ui_close": "clique"
 const POOL_SIZE := 8
 const UI_SONS := ["clique", "abrir", "moeda", "item", "erro", "missao_aceita", "missao_concluida", "nivel", "vitoria"]
 const MAX_VARIANTES := 6
+# Sons posicionais (2026-12-29): vozes dos monstros saem do lado certo da tela, baixinhas
+# e abaixam sozinhas quando o heroi acerta (o golpe tem de aparecer por cima delas).
+const POOL_2D := 6
+const MAX_VOZES_MONSTRO := 3
+const VOZ_BASE_DB := -9.0      # vozes bem abaixo dos golpes (antes -4 dB como os outros SFX)
+const VOZ_DUCK_DB := -5.0      # quanto as vozes abaixam no acerto do heroi
 
 var sfx_volume := 0.8
 var streams: Dictionary = {}
@@ -20,6 +26,12 @@ var next_ui := 0
 var variantes: Dictionary = {}     # nome -> [streams _1.._N]
 var ultima_variante: Dictionary = {}
 var _duck_tween: Tween
+var pool_2d: Array = []
+var next_2d := 0
+var som_posicional := true   # Configuracoes; desligado: play_sfx_em vira play_sfx (celular fraco)
+var vozes_monstros := true   # Configuracoes; desligado: monstros ficam mudos
+var _duck_vozes := 0.0        # dB somado as vozes tocando (vai a VOZ_DUCK_DB no acerto e volta)
+var _duck_vozes_tween: Tween
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -36,6 +48,15 @@ func _ready() -> void:
 		u.bus = "UI"
 		add_child(u)
 		ui_pool.append(u)
+	for i in POOL_2D:
+		var q := AudioStreamPlayer2D.new()
+		q.name = "Sfx2D%d" % i
+		q.bus = "SFX"
+		q.max_distance = 1100.0
+		q.attenuation = 1.4
+		q.panning_strength = 2.5  # x0.5 do projeto; monstro do lado da tela puxa uns 6 dB, sem sumir do outro
+		add_child(q)
+		pool_2d.append(q)
 
 # Buses (2026-12-29): SFX (compressor), UI e Ambiente separados; limitador no Master.
 func _criar_buses() -> void:
@@ -61,6 +82,7 @@ func _criar_buses() -> void:
 
 # baixa o ambiente um instante no impacto (o golpe aparece mais)
 func abaixar_ambiente(db := -5.0, volta := 0.25) -> void:
+	_abaixar_vozes()
 	var i := AudioServer.get_bus_index("Ambiente")
 	if i < 0:
 		return
@@ -69,6 +91,22 @@ func abaixar_ambiente(db := -5.0, volta := 0.25) -> void:
 	AudioServer.set_bus_volume_db(i, db)
 	_duck_tween = create_tween()
 	_duck_tween.tween_method(func(v: float) -> void: AudioServer.set_bus_volume_db(i, v), db, 0.0, volta)
+
+# o acerto do heroi (combat_juice -> abaixar_ambiente) tambem abaixa as vozes dos monstros
+func _abaixar_vozes(volta := 0.35) -> void:
+	if _duck_vozes_tween != null and _duck_vozes_tween.is_valid():
+		_duck_vozes_tween.kill()
+	_aplicar_duck_vozes(VOZ_DUCK_DB)
+	_duck_vozes_tween = create_tween()
+	_duck_vozes_tween.tween_method(_aplicar_duck_vozes, VOZ_DUCK_DB, 0.0, volta).set_delay(0.08)
+
+func _aplicar_duck_vozes(v: float = NAN) -> void:
+	if not is_nan(v):
+		_duck_vozes = v
+	for q in pool_2d:
+		var p2 := q as AudioStreamPlayer2D
+		if p2.playing:
+			p2.volume_db = float(p2.get_meta("base_db", VOZ_BASE_DB)) + _duck_vozes
 
 func _variantes(key: String) -> Array:
 	if not variantes.has(key):
@@ -95,16 +133,7 @@ func play_sfx(key: String, volume: float = 1.0, min_gap: float = 0.05, pitch_min
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(last_played.get(key, -10.0)) < min_gap:
 		return
-	var stream: AudioStream = null
-	var vs := _variantes(key)
-	if vs.size() > 0:  # sorteia uma variante, nunca a mesma duas vezes seguidas
-		var k := randi() % vs.size()
-		if vs.size() > 1 and k == int(ultima_variante.get(key, -1)):
-			k = (k + 1) % vs.size()
-		ultima_variante[key] = k
-		stream = vs[k]
-	else:
-		stream = _stream(key)
+	var stream := _escolher_stream(key)  # sorteia uma variante, nunca a mesma duas vezes seguidas
 	if stream == null:
 		return
 	last_played[key] = now
@@ -120,3 +149,58 @@ func play_sfx(key: String, volume: float = 1.0, min_gap: float = 0.05, pitch_min
 	p.volume_db = linear_to_db(clampf(sfx_volume * volume, 0.001, 2.0)) - 4.0 + randf_range(-1.5, 1.5)
 	p.pitch_scale = randf_range(pitch_min, pitch_max)
 	p.play()
+
+# sorteia uma variante <key>_N (nunca a mesma duas vezes seguidas) ou usa <key>.wav
+func _escolher_stream(key: String) -> AudioStream:
+	var vs := _variantes(key)
+	if vs.size() > 0:
+		var k := randi() % vs.size()
+		if vs.size() > 1 and k == int(ultima_variante.get(key, -1)):
+			k = (k + 1) % vs.size()
+		ultima_variante[key] = k
+		return vs[k]
+	return _stream(key)
+
+func _vozes_tocando() -> int:
+	var n := 0
+	for q in pool_2d:
+		if (q as AudioStreamPlayer2D).playing:
+			n += 1
+	return n
+
+# som no mundo (pos = posicao global 2D): volume cai com a distancia e o lado segue a tela.
+# Usado pelas vozes dos monstros (enemy.gd). No maximo MAX_VOZES_MONSTRO ao mesmo tempo.
+func play_sfx_em(key: String, pos: Vector2, volume := 1.0, min_gap := 0.12, pmin := 0.9, pmax := 1.1) -> void:
+	if not vozes_monstros:
+		return
+	if not som_posicional:  # celular fraco: toca no centro, mesmo nivel baixo das vozes
+		play_sfx(key, volume * db_to_linear(VOZ_BASE_DB + 4.0 + _duck_vozes), min_gap, pmin, pmax)
+		return
+	key = str(ALIASES.get(key, key))
+	if sfx_volume <= 0.001:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - float(last_played.get(key, -10.0)) < min_gap:
+		return
+	if _vozes_tocando() >= MAX_VOZES_MONSTRO:
+		return
+	var stream := _escolher_stream(key)
+	if stream == null:
+		return
+	var q: AudioStreamPlayer2D = null
+	for i in pool_2d.size():  # pega um livre a partir do proximo da fila
+		var c: AudioStreamPlayer2D = pool_2d[(next_2d + i) % pool_2d.size()]
+		if not c.playing:
+			q = c
+			next_2d = (next_2d + i + 1) % pool_2d.size()
+			break
+	if q == null:
+		return
+	last_played[key] = now
+	q.stream = stream
+	q.global_position = pos
+	var base := linear_to_db(clampf(sfx_volume * volume, 0.001, 2.0)) + VOZ_BASE_DB + randf_range(-1.5, 1.5)
+	q.set_meta("base_db", base)
+	q.volume_db = base + _duck_vozes
+	q.pitch_scale = randf_range(pmin, pmax)
+	q.play()

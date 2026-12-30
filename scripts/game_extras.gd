@@ -67,6 +67,8 @@ func setup(owner_main: Node) -> void:
 	event_label.visible = false
 	_ensure_daily()
 	AudioManager.sfx_volume = clampf(float(_cache().get("sfx_volume", 0.8)), 0.0, 1.0)
+	AudioManager.som_posicional = bool(_cache().get("som_posicional", true))
+	AudioManager.vozes_monstros = bool(_cache().get("vozes_monstros", true))
 
 
 func _now() -> float:
@@ -917,6 +919,28 @@ func show_settings() -> void:
 		sfx_label.text = "%d%%" % int(v)
 		AudioManager.play_sfx("moeda", 1.0, 0.2)
 	)
+	var vozes := CheckBox.new()
+	vozes.text = "Vozes dos monstros"
+	vozes.button_pressed = AudioManager.vozes_monstros
+	vozes.add_theme_font_size_override("font_size", 16)
+	vozes.custom_minimum_size = Vector2(0, 44)  # alvo de toque no celular
+	vozes.toggled.connect(func(on: bool) -> void:
+		AudioManager.vozes_monstros = on
+		_cache()["vozes_monstros"] = on
+		if on:
+			AudioManager.play_sfx("javali_grunhido", 0.6, 0.2)
+	)
+	box.add_child(vozes)
+	var posicional := CheckBox.new()
+	posicional.text = "Som posicional (desligue no celular fraco)"
+	posicional.button_pressed = AudioManager.som_posicional
+	posicional.add_theme_font_size_override("font_size", 16)
+	posicional.custom_minimum_size = Vector2(0, 44)
+	posicional.toggled.connect(func(on: bool) -> void:
+		AudioManager.som_posicional = on
+		_cache()["som_posicional"] = on
+	)
+	box.add_child(posicional)
 	box.add_child(main._panel_label("Distancia da camera (zoom). Tambem: botoes + e - ao lado do mini mapa ou roda do mouse.", 16, Color("#fff3cf")))
 	var row3 := HBoxContainer.new()
 	box.add_child(row3)

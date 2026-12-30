@@ -567,6 +567,7 @@ var hud_skills_offset := Vector2.ZERO
 var hud_skills_scale := 1.0
 var hud_potions_offset := Vector2.ZERO
 var hud_potions_scale := 1.0
+var hud_mostrar_pocoes_vazias := false
 var hud_zoom_index := CAMERA_ZOOM_PADRAO
 var zoom_tween: Tween
 var zoom_btn_mais: Button

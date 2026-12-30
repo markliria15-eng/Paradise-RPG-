@@ -1,0 +1,552 @@
+extends Node
+# Robo que joga sozinho (offline, Godot 4.6.3). Nao mexe no save: copia antes e devolve no fim.
+#
+# 1. Entra no modo offline (Guerreiro), como tests/teste_automatico.gd.
+# 2. forest_boars e city_eldoria: anda ate cada portal (data/maps.json) e ate 8 pontos livres
+#    sorteados com semente fixa, medindo o tempo; se andar < 8 px em 3 s marca "travado" e desiste.
+# 3. Floresta: 5 "Javali Selvagem", heroi com vida alta, ataque basico virado para o alvo,
+#    confere que a vida do javali cai e mede o tempo de cada abate (sinal killed).
+# 4. Espada de Ferro (data/recipes.json): so cria se o nivel de Ferreiro deixar; nao da materiais.
+# 5. Erros de script capturados por um Logger (como CapturaDeErros do teste automatico).
+#
+# uso: godot --headless --path . res://tests/robo_jogador.tscn
+#      (mais rapido que o tempo real: acrescente --fixed-fps 60)
+# Saida: user://robo/relatorio.json, uma linha por item e "ROBO: OK n / PROBLEMAS m".
+# Codigo de saida 0 se nao houve erro de script, 1 se houve.
+
+const ARQUIVOS_DO_JOGADOR := ["user://arcadia_realms_save.json", "user://hud_layout.json"]
+const PASTA_BACKUP := "user://_backup_robo"
+const RELATORIO := "user://robo/relatorio.json"
+const TEMPO_MAXIMO_S := 300.0  # relogio de parede, o robo inteiro
+const MAPAS := ["forest_boars", "city_eldoria"]
+const PONTOS_POR_MAPA := 8
+const SEMENTE := 20261229
+const CHEGOU_PX := 24.0
+const TRAVADO_PX := 8.0
+const TRAVADO_S := 3.0
+const ALVO_MAX_S := 45.0  # tempo de jogo por alvo; passou disso desiste ("demorou")
+const JAVALIS := 5
+const ABATE_MAX_S := 25.0
+# Sem GPU o jogo aguenta rodar mais rapido que o tempo real: o robo acelera o relogio do jogo
+# (Engine.time_scale) e devolve no fim. Os tempos do relatorio sao em segundos DE JOGO.
+# "-- --tempo-real" desliga a aceleracao.
+const VELOCIDADE := 4.0
+
+var logger: Object = null
+var main: Node = null
+var p: Node2D = null
+var terminou := false
+var inicio_msec := 0
+var estourou := false
+var erros_script: Array = []
+var linhas: Array = []
+var oks := 0
+var problemas := 0
+var rel := {
+	"semente": SEMENTE,
+	"mapas": {},
+	"abates": [],
+	"golpe_tira_vida": false,
+	"espada": {},
+	"erros": [],
+}
+
+
+class CapturaDeErros extends Logger:
+	var trava := Mutex.new()
+	var erros: Array = []
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var texto := "%s (%s:%d %s)" % [rationale if not rationale.is_empty() else code, file.get_file(), line, function]
+		for bt in _script_backtraces:
+			if bt != null and bt.get_frame_count() > 0:
+				texto += " <- %s:%d %s" % [bt.get_frame_file(0).get_file(), bt.get_frame_line(0), bt.get_frame_function(0)]
+				break
+		trava.lock()
+		erros.append(texto)
+		trava.unlock()
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+	func pegar() -> Array:
+		trava.lock()
+		var copia := erros.duplicate()
+		erros.clear()
+		trava.unlock()
+		return copia
+
+
+func _ready() -> void:
+	inicio_msec = Time.get_ticks_msec()
+	print("\n================ ROBO JOGADOR DO PARADISE RPG ================")
+	if ClassDB.class_exists("Logger"):
+		logger = CapturaDeErros.new()
+		OS.add_logger(logger)
+	else:
+		print("(aviso: esta versao do Godot nao deixa capturar erros; use a 4.6.3)")
+	_devolver_backup_esquecido()
+	_fazer_backup()
+	if not OS.get_cmdline_user_args().has("--tempo-real"):
+		Engine.max_physics_steps_per_frame = 16
+		Engine.time_scale = VELOCIDADE
+	rel["velocidade_do_relogio"] = Engine.time_scale
+	rel["tempos_em"] = "segundos de jogo"
+	# rede de seguranca: se algo travar de vez, termina mesmo assim (tempo de parede)
+	var t := Timer.new()
+	t.wait_time = 1.0
+	t.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(t)
+	t.timeout.connect(func() -> void:
+		if not terminou and _segundos_parede() > TEMPO_MAXIMO_S + 15.0:
+			_item(false, "o robo passou de %d s e foi encerrado" % int(TEMPO_MAXIMO_S))
+			_terminar()
+	)
+	t.start()
+	await _jogar()
+	_terminar()
+
+
+func _segundos_parede() -> float:
+	return (Time.get_ticks_msec() - inicio_msec) / 1000.0
+
+
+func _sem_tempo() -> bool:
+	if _segundos_parede() > TEMPO_MAXIMO_S:
+		if not estourou:
+			estourou = true
+			_item(false, "tempo maximo global de %d s acabou; o resto foi pulado" % int(TEMPO_MAXIMO_S))
+		return true
+	return false
+
+
+func _item(ok: bool, texto: String) -> void:
+	if ok:
+		oks += 1
+	else:
+		problemas += 1
+	var linha := ("OK        " if ok else "PROBLEMA  ") + texto
+	linhas.append(linha)
+	print("  ", linha)
+
+
+func _coletar_erros(etapa: String) -> void:
+	if logger == null:
+		return
+	var erros: Array = logger.pegar()
+	if erros.is_empty():
+		return
+	var vistos := {}
+	for e in erros:
+		vistos[e] = int(vistos.get(e, 0)) + 1
+	for e in vistos:
+		var txt := "%s: %s%s" % [etapa, e, "" if vistos[e] == 1 else " (x%d)" % vistos[e]]
+		erros_script.append(txt)
+		_item(false, "erro de script em " + txt)
+
+
+func _esperar(segundos: float) -> void:
+	await get_tree().create_timer(segundos).timeout
+
+
+# ---------------------------------------------------------------- jogo
+func _jogar() -> void:
+	var tree := get_tree()
+	tree.set_meta("launcher_auto_start_offline", true)
+	tree.set_meta("launcher_auto_class", "Guerreiro")
+	main = load("res://scenes/main.tscn").instantiate()
+	tree.root.add_child.call_deferred(main)
+	var espera := 0.0
+	while espera < 30.0 and (not is_instance_valid(main) or main.get("player") == null):
+		await _esperar(0.25)
+		espera += 0.25
+	if not is_instance_valid(main) or main.get("player") == null:
+		_item(false, "o jogo nao abriu (heroi nao apareceu em 30 s)")
+		return
+	await _esperar(1.0)
+	_coletar_erros("abrir o jogo")
+	p = main.get("player")
+	_vida_alta()
+
+	for map_id in MAPAS:
+		if _sem_tempo():
+			break
+		await _explorar_mapa(map_id)
+		_coletar_erros(map_id)
+
+	if not _sem_tempo():
+		await _combate()
+		_coletar_erros("combate")
+	p.set("touch_input", Vector2.ZERO)
+	_espada()
+	_coletar_erros("espada")
+
+
+func _vida_alta() -> void:
+	p.set("vida_max", 99999)
+	p.set("vida", 99999)
+
+
+func _carregar(map_id: String, spawn: Vector2 = Vector2.ZERO) -> void:
+	p.set("touch_input", Vector2.ZERO)
+	main.call("_load_map", map_id, spawn)
+	await _esperar(1.5)
+	_vida_alta()
+
+
+func _explorar_mapa(map_id: String) -> void:
+	await _carregar(map_id)
+	var info := {"carregou": str(main.get("current_map")) == map_id, "spawn": _xy(p.global_position), "alvos": []}
+	rel["mapas"][map_id] = info
+	if not info["carregou"]:
+		_item(false, "%s nao carregou (current_map = %s)" % [map_id, str(main.get("current_map"))])
+		return
+	var tamanho: Vector2 = main.get("current_map_size")
+	info["tamanho"] = _xy(tamanho)
+	var spawn: Vector2 = p.global_position
+	var alvos: Array = []
+	var dados: Dictionary = (main.get("maps") as Dictionary).get(map_id, {})
+	for portal in dados.get("portals", []):
+		var pos: Vector2 = main.call("_map_data_point", portal.get("pos", []))
+		alvos.append({"nome": "portal %s -> %s" % [str(portal.get("label", "?")), str(portal.get("target", "?"))], "pos": pos, "portal": true})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEMENTE + hash(map_id)
+	var achados := 0
+	var tentativas := 0
+	while achados < PONTOS_POR_MAPA and tentativas < 5000:
+		tentativas += 1
+		var pos := Vector2(rng.randf_range(40.0, tamanho.x - 40.0), rng.randf_range(40.0, tamanho.y - 40.0))
+		if bool(main.call("_is_point_blocked", pos)):
+			continue
+		achados += 1
+		alvos.append({"nome": "ponto %d" % achados, "pos": pos, "portal": false})
+	if achados < PONTOS_POR_MAPA:
+		_item(false, "%s: so achei %d pontos livres em %d tentativas" % [map_id, achados, tentativas])
+	var alcancaveis := {}
+	for alvo in alvos:
+		if _sem_tempo():
+			break
+		# cada alvo sai do spawn, para um travamento nao contaminar o proximo
+		if str(main.get("current_map")) != map_id or p.global_position.distance_to(spawn) > 4.0:
+			await _carregar(map_id, spawn)
+		var r: Dictionary = await _andar_ate(map_id, alvo["pos"], bool(alvo["portal"]))
+		r["alvo"] = "%s (%d, %d)" % [alvo["nome"], alvo["pos"].x, alvo["pos"].y]
+		info["alvos"].append(r)
+		var txt := "%s: %s em %.1f s" % [map_id, r["alvo"], r["tempo_s"]]
+		if not r["chegou"]:
+			# o robo anda em linha reta; a busca em grade diz se havia caminho pelo mapa
+			if alcancaveis.is_empty():
+				if str(main.get("current_map")) != map_id:
+					await _carregar(map_id, spawn)
+				alcancaveis = _mapa_alcancavel(spawn, tamanho)
+			var ca := _celula(alvo["pos"])
+			var existe := false
+			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if alcancaveis.has(ca + d):
+					existe = true
+			r["rota_existe"] = existe
+			r["rota_txt"] = " | rota pelo mapa: %s" % ("existe (o robo anda em linha reta)" if existe else "NAO EXISTE a partir do spawn")
+		if r["chegou"]:
+			if r.has("levou_para"):
+				txt += " (portal levou para %s)" % r["levou_para"]
+			_item(true, txt)
+		elif r["travado_em"] != null:
+			_item(false, txt + " TRAVADO em (%d, %d) [%s]" % [r["travado_em"][0], r["travado_em"][1], r.get("bloqueio", "?")] + r.get("rota_txt", ""))
+		else:
+			_item(false, txt + " NAO CHEGOU (%s, parou a %d px)" % [r.get("motivo", "?"), r.get("faltou_px", 0)] + r.get("rota_txt", ""))
+
+
+const CELULA := 32.0
+
+
+func _celula(pos: Vector2) -> Vector2i:
+	return Vector2i(int(pos.x / CELULA), int(pos.y / CELULA))
+
+
+# busca em largura numa grade de 32 px usando _is_point_blocked (o mesmo teste do jogo);
+# devolve as celulas que se alcancam a partir do spawn
+func _mapa_alcancavel(origem: Vector2, tamanho: Vector2) -> Dictionary:
+	var vistos := {}
+	var fila: Array = [_celula(origem)]
+	vistos[fila[0]] = true
+	var limite := Vector2i(int(tamanho.x / CELULA), int(tamanho.y / CELULA))
+	var i := 0
+	while i < fila.size():
+		var c: Vector2i = fila[i]
+		i += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if n.x < 0 or n.y < 0 or n.x > limite.x or n.y > limite.y or vistos.has(n):
+				continue
+			var centro := (Vector2(n) + Vector2(0.5, 0.5)) * CELULA
+			if bool(main.call("_is_point_blocked", centro)):
+				continue
+			vistos[n] = true
+			fila.append(n)
+	return vistos
+
+
+func _andar_ate(map_id: String, alvo: Vector2, eh_portal: bool) -> Dictionary:
+	var tree := get_tree()
+	var t := 0.0
+	var ref_pos: Vector2 = p.global_position
+	var ref_t := 0.0
+	var r := {"tempo_s": 0.0, "chegou": false, "travado_em": null, "distancia_inicial_px": int(p.global_position.distance_to(alvo))}
+	while true:
+		await tree.process_frame
+		t += get_process_delta_time()
+		if not is_instance_valid(p):
+			r["motivo"] = "heroi sumiu"
+			break
+		if str(main.get("current_map")) != map_id:
+			r["chegou"] = true
+			r["levou_para"] = str(main.get("current_map"))
+			if not eh_portal:
+				r["obs"] = "entrou num portal no caminho"
+			break
+		var falta := alvo - p.global_position
+		if falta.length() <= (40.0 if eh_portal else CHEGOU_PX):
+			r["chegou"] = true
+			break
+		p.set("touch_input", falta.normalized())
+		if t - ref_t >= TRAVADO_S:
+			if p.global_position.distance_to(ref_pos) < TRAVADO_PX:
+				r["travado_em"] = _xy(p.global_position)
+				# o que segura o heroi: "mapa" = _is_point_blocked ve parede/agua logo a frente;
+				# "colisao_fisica" = o mapa diz livre, mas algo (corpo fisico) nao deixa passar
+				var frente: Vector2 = p.global_position + falta.normalized() * 20.0
+				r["bloqueio"] = "mapa" if bool(main.call("_is_point_blocked", frente)) else "colisao_fisica"
+				break
+			ref_pos = p.global_position
+			ref_t = t
+		if t > ALVO_MAX_S:
+			r["motivo"] = "demorou mais de %d s" % int(ALVO_MAX_S)
+			break
+		if _sem_tempo():
+			r["motivo"] = "tempo global acabou"
+			break
+	if is_instance_valid(p):
+		p.set("touch_input", Vector2.ZERO)
+		if not r["chegou"]:
+			r["faltou_px"] = int(p.global_position.distance_to(alvo))
+	r["tempo_s"] = snappedf(t, 0.01)
+	return r
+
+
+# ---------------------------------------------------------------- combate
+func _combate() -> void:
+	await _carregar("forest_boars")
+	# lugar livre longe dos portais e fora da zona segura (la o ataque e bloqueado)
+	var tamanho: Vector2 = main.get("current_map_size")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SEMENTE + 7
+	var arena := Vector2.ZERO
+	for i in 3000:
+		var pos := Vector2(rng.randf_range(300.0, tamanho.x - 300.0), rng.randf_range(300.0, tamanho.y - 300.0))
+		if bool(main.call("_is_point_blocked", pos)) or bool(main.call("_is_point_in_safe_zone", pos)):
+			continue
+		var livre := true
+		for d in [Vector2(80, 0), Vector2(-80, 0), Vector2(0, 80), Vector2(0, -80)]:
+			if bool(main.call("_is_point_blocked", pos + d)):
+				livre = false
+				break
+		if livre:
+			arena = pos
+			break
+	if arena == Vector2.ZERO:
+		_item(false, "combate: nao achei lugar livre fora da zona segura na floresta")
+		return
+	await _carregar("forest_boars", arena)
+	await _esperar(0.5)
+	if bool(p.get("in_safe_zone")):
+		_item(false, "combate: heroi ficou em zona segura em (%d, %d)" % [p.global_position.x, p.global_position.y])
+	var dados: Dictionary = (main.get("enemies_db") as Dictionary).get("Javali Selvagem", {})
+	if dados.is_empty():
+		_item(false, "combate: 'Javali Selvagem' nao existe em enemies_db")
+		return
+	var golpe_tirou := false
+	for i in JAVALIS:
+		if _sem_tempo():
+			break
+		_vida_alta()
+		var e: Node2D = main.ENEMY_SCENE.instantiate()
+		main.world.add_child(e)
+		var a := TAU * i / JAVALIS + 0.4
+		e.global_position = p.global_position + Vector2(cos(a), sin(a) * 0.7) * 90.0
+		e.setup("Javali Selvagem", dados, p)
+		var morto := [false]
+		e.killed.connect(func(_x) -> void: morto[0] = true)
+		var vida_inicial := int(e.get("vida"))
+		var menor_vida := vida_inicial
+		var golpes := 0
+		var t := 0.0
+		var golpes_sem_dano := 0
+		while not morto[0] and t < ABATE_MAX_S and not _sem_tempo():
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if not is_instance_valid(e) or morto[0]:
+				break
+			_vida_alta()
+			var falta: Vector2 = e.global_position - p.global_position
+			if falta.length() > 55.0:
+				p.set("touch_input", falta.normalized())
+				continue
+			# encostado: vira para o javali (toque bem leve) e bate
+			p.set("touch_input", falta.normalized() * 0.08)
+			if bool(p.get("can_attack")):
+				var antes := int(e.get("vida"))
+				p.set("attack_timer", 0.0)
+				p.call("basic_attack")
+				golpes += 1
+				await _esperar(0.35)
+				t += 0.35
+				if is_instance_valid(e) and not morto[0]:
+					var depois := int(e.get("vida"))
+					if depois < antes:
+						golpe_tirou = true
+					else:
+						golpes_sem_dano += 1
+					menor_vida = mini(menor_vida, depois)
+				else:
+					golpe_tirou = true
+		p.set("touch_input", Vector2.ZERO)
+		var ab := {"tempo_s": snappedf(t, 0.01), "morreu": morto[0], "golpes": golpes, "golpes_sem_dano": golpes_sem_dano, "vida_inicial": vida_inicial}
+		if not morto[0]:
+			ab["vida_final"] = int(e.get("vida")) if is_instance_valid(e) else -1
+			ab["tempo_s"] = null
+		rel["abates"].append(ab)
+		if morto[0]:
+			_item(true, "abate %d: Javali Selvagem em %.1f s (%d golpes, vida %d)" % [i + 1, t, golpes, vida_inicial])
+		else:
+			_item(false, "abate %d: Javali Selvagem NAO morreu em %.0f s (%d golpes, vida %d -> %d)" % [i + 1, t, golpes, vida_inicial, ab["vida_final"]])
+		if is_instance_valid(e) and not morto[0]:
+			e.queue_free()
+		await _esperar(0.3)
+	rel["golpe_tira_vida"] = golpe_tirou
+	if golpe_tirou:
+		_item(true, "golpe tira vida do javali")
+	else:
+		_item(false, "golpe_sem_dano: o ataque basico nao tirou vida de nenhum javali")
+
+
+# ---------------------------------------------------------------- espada
+func _espada() -> void:
+	var receitas := CraftingSystem.load_recipes()
+	var receita: Dictionary = receitas.get("Espada de Ferro", {})
+	if receita.is_empty():
+		rel["espada"] = {"permitido": false, "motivo": "receita 'Espada de Ferro' nao existe em data/recipes.json"}
+		_item(false, "espada: receita nao existe")
+		return
+	var prof: Object = main.get("profissoes")
+	var exigido := int(receita.get("profession_level_required", 1))
+	var nivel := int(prof.call("nivel", "blacksmithing")) if prof != null else 0
+	var falta := {}
+	var mats: Dictionary = receita.get("materials", {})
+	var inv: Object = p.get("inventory")
+	for m in mats:
+		var tem := int(inv.items.get(str(m), 0))
+		if tem < int(mats[m]):
+			falta[str(m)] = {"tem": tem, "precisa": int(mats[m])}
+	var ouro := int(p.get("ouro"))
+	if ouro < int(receita.get("gold", 0)):
+		falta["ouro"] = {"tem": ouro, "precisa": int(receita.get("gold", 0))}
+	var e := {"nivel_ferreiro": nivel, "nivel_exigido": exigido, "faltando": falta}
+	if prof == null or nivel < exigido:
+		e["permitido"] = false
+		e["motivo"] = "Ferreiro nivel %d, a receita pede nivel %d" % [nivel, exigido]
+		rel["espada"] = e
+		_item(true, "espada: nao permitida (%s); falta %s" % [e["motivo"], _texto_falta(falta)])
+		return
+	var t0 := Time.get_ticks_usec()
+	var pode := CraftingSystem.can_craft(p, receita)
+	e["permitido"] = pode
+	if not pode:
+		e["motivo"] = "sem materiais/ouro: " + _texto_falta(falta)
+		rel["espada"] = e
+		_item(true, "espada: nivel ok, mas %s" % e["motivo"])
+		return
+	var criou := CraftingSystem.craft(p, receita)
+	e["criou"] = criou
+	e["tempo_s"] = (Time.get_ticks_usec() - t0) / 1000000.0
+	rel["espada"] = e
+	_item(criou, "espada: craft %s em %.4f s" % ["ok" if criou else "FALHOU", e["tempo_s"]])
+
+
+func _texto_falta(falta: Dictionary) -> String:
+	if falta.is_empty():
+		return "nada"
+	var partes := []
+	for k in falta:
+		partes.append("%s %d/%d" % [k, falta[k]["tem"], falta[k]["precisa"]])
+	return ", ".join(partes)
+
+
+func _xy(v: Vector2) -> Array:
+	return [int(round(v.x)), int(round(v.y))]
+
+
+# ---------------------------------------------------------------- fim
+func _terminar() -> void:
+	if terminou:
+		return
+	terminou = true
+	_coletar_erros("final")
+	if main != null and is_instance_valid(main):
+		main.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_devolver_backup()
+	Engine.time_scale = 1.0
+	rel["erros"] = erros_script
+	rel["resumo"] = {"ok": oks, "problemas": problemas, "segundos_parede": snappedf(_segundos_parede(), 0.1)}
+	rel["linhas"] = linhas
+	DirAccess.make_dir_recursive_absolute(RELATORIO.get_base_dir())
+	var f := FileAccess.open(RELATORIO, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(rel, "  "))
+		f.close()
+	print("\n==============================================================")
+	print("relatorio: ", ProjectSettings.globalize_path(RELATORIO))
+	print("ROBO: OK %d / PROBLEMAS %d" % [oks, problemas])
+	print("==============================================================\n")
+	get_tree().quit(0 if erros_script.is_empty() else 1)
+
+
+# ---------------------------------------------------------------- save do jogador
+func _fazer_backup() -> void:
+	DirAccess.make_dir_recursive_absolute(PASTA_BACKUP)
+	var lista := []
+	for path in ARQUIVOS_DO_JOGADOR:
+		if FileAccess.file_exists(path):
+			DirAccess.copy_absolute(path, PASTA_BACKUP.path_join(path.get_file()))
+			lista.append(path)
+	var f := FileAccess.open(PASTA_BACKUP.path_join("lista.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(lista))
+	f.close()
+
+
+func _devolver_backup() -> void:
+	var lista_path := PASTA_BACKUP.path_join("lista.json")
+	if not FileAccess.file_exists(lista_path):
+		return
+	var lista: Variant = JSON.parse_string(FileAccess.get_file_as_string(lista_path))
+	if typeof(lista) != TYPE_ARRAY:
+		return
+	for path in ARQUIVOS_DO_JOGADOR:
+		var copia := PASTA_BACKUP.path_join(path.get_file())
+		if (lista as Array).has(path) and FileAccess.file_exists(copia):
+			DirAccess.copy_absolute(copia, path)
+			DirAccess.remove_absolute(copia)
+		elif FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)  # nao existia antes do robo
+	DirAccess.remove_absolute(lista_path)
+	DirAccess.remove_absolute(PASTA_BACKUP)
+	print("(seu save foi devolvido como estava antes do robo)")
+
+
+func _devolver_backup_esquecido() -> void:
+	if FileAccess.file_exists(PASTA_BACKUP.path_join("lista.json")):
+		print("(um robo anterior caiu no meio: devolvendo o save guardado)")
+		_devolver_backup()

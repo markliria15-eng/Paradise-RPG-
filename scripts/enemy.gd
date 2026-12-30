@@ -431,6 +431,16 @@ func _avisar_golpe() -> void:
 	tw.tween_property(sprite, "modulate", base, maxf(0.1, _golpe_timer))
 	if not boss and get_parent() != null:
 		GolpeFx.arco(get_parent(), global_position + Vector2(0, 8), dir, Color(1.0, 0.25, 0.2, 0.5), 46.0 * body_reach, 90.0, 14.0, 1.0, int(global_position.y) - 1)
+	_voz("grunhido", 0.8)
+
+# voz do monstro comum, posicional e baixinha (chefe tem os sons proprios em game_extras/boss_skills)
+func _voz(evento: String, volume := 1.0, min_gap := 0.12) -> void:
+	if boss:
+		return
+	if enemy_name.contains("Javali"):
+		AudioManager.play_sfx_em("javali_" + evento, global_position, volume, min_gap)
+	else:
+		AudioManager.play_sfx_em("mob_grunhido", global_position, volume * 0.85, min_gap, 0.85, 1.15)
 
 func receive_damage(amount: int) -> void:
 	if boss and not has_meta("luta_inicio_ms") and amount > 0:
@@ -439,6 +449,7 @@ func receive_damage(amount: int) -> void:
 	_info_ate_ms = Time.get_ticks_msec() + 3000
 	if amount > 0 and vida > 0:
 		_ficha_espera = 0.0  # apanhou: quer revidar (pega a proxima ficha livre)
+		_voz("dor", 0.7, 0.25)
 	_update_health_bar()
 	if vida <= 0:
 		var world := get_parent()
@@ -486,6 +497,7 @@ func _update_charge(delta: float) -> bool:
 			charge_timer = charge_windup * (Dificuldade.mult_aviso() if investida_curta else 1.0)
 			charge_dir = global_position.direction_to(target.global_position)
 			_show_charge_marker()
+			_voz("guincho", 0.85, 0.3)
 			velocity = Vector2.ZERO
 			_update_visual_animation(delta)
 			return true
@@ -503,6 +515,7 @@ func _update_charge(delta: float) -> bool:
 				charge_timer = charge_windup
 				charge_dir = global_position.direction_to(target.global_position)
 				_show_charge_marker()
+				_voz("guincho", 0.85, 0.3)
 				velocity = Vector2.ZERO
 			return true
 		"windup":
@@ -514,6 +527,7 @@ func _update_charge(delta: float) -> bool:
 			if charge_timer <= 0.0:
 				charge_state = "dash"
 				charge_timer = charge_duration
+				_voz("investida", 0.9, 0.2)
 				charge_hit_done = false
 				sprite.modulate = _rest_modulate()
 			return true
