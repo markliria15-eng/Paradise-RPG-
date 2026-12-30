@@ -37,6 +37,40 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [som] Ambiente: Eldoria sem o sino fixo de 392 Hz e sem estalo na emenda do loop (0,21 → 0,007 FS); floresta com rajadas nas copas, galho/pica-pau raro e pássaros perto/longe, uivo baixado; LUFS mantido. Nota 6,5. **feito (2)**
 - [ui] Atalhos de poção vazios escondidos (aparecem no editor do HUD ou com "Mostrar pocoes vazias", salvo no `hud_layout.json`); contorno preto nos números de vida, mana, XP e poções. Nota 6,0 (contorno quase não se vê; o tamanho da fonte é o problema). **feito (2)**
 
+## Feito no ciclo 3 (2026-12-30)
+
+- [mobs/vídeo] **Morte com peso** (`enemy.gd::_spawn_death_animation`, `combat_juice.gd::poeira_chao`, `item_drop.gd::_pular`): corpo empurrado 22–30 px na direção do golpe, pulinho, pouso achatado, esmaece e afunda 3 px; drop pula −26 px com quique e nome só ao pousar (contorno 4, fonte 16). Desliga na qualidade BAIXA ou com HitFeedback desligado; metade da poeira na MÉDIA. Nota 6,4. **feito (3)**
+- [gráfico] Poeira da morte: 1ª tentativa (#6b5a48, pontos laranja que ficavam no chão) levou 4,5 e foi desfeita; agente novo refez com 7–9 tufos bege-claros que sobem e somem em 0,42 s: 6,0. **feito (3)**
+- [som] Baque da morte: 1ª tentativa ("casco") levou 5,5 e foi desfeita; agente novo criou `baque_morte_1..3` (corpo 80–150 Hz, pitch e volume aleatórios): 6,8. **feito (3)**
+- [som] Vozes dos javalis com fundamental mais alta, menos sopro, vibrato, +1,5 dB; dor com cauda de 70 ms; `impacto_forte.wav` sem estouro (limitador suave no gerador); grilos da floresta em pulsos suaves com FM; fade de 5 ms em todo efeito gerado. Cidade × floresta medido: 0,0 LU efetivo, não mexido. Nota 6,5. **feito (3)**
+- [ui] Números do HUD 11 → 16 px em negrito com contorno 6 (dígitos 8 → 12 px), barras 20 px; nome/classe/ouro 14 px com "…" se não couber. Nota 7,0. **feito (3)**
+- [qa] Robô segue a rota da busca em largura (rota simplificada, 3 s parado por trecho, tempo contado por passos de física): OK 18/PROBLEMAS 9 → OK 24/PROBLEMAS 3. **feito (3)**
+- [qa] Teste "bat_cave: tamanhos" falhava (Matriarca no limite do lado): `ENEMY_SIZE` 2.1 → 2.25 e o teste mede a escala base, sem o achatamento passageiro. 68 OK. **feito (3)**
+- Gravação `demo_jurados`: herói com ataque 70 e anda até o javali antes de bater; imprime `ABATES n` (11).
+
+## Revisão de diretor de fotografia (ciclo 3, 6 instantes do depois)
+
+1. **(tarefa nº 1 do próximo ciclo)** Herói e javalis parecem flutuar e se fundem num bolo: a sombra de contato (ciclo 1) quase não aparece e falta ordenação por profundidade. Sombra elíptica suave e mais escura sob cada unidade; y-sort no herói, javalis e placas de nome.
+2. Tapete de flores carimbado (mesma densidade, rosa e azul saturados, sem clareira): espalhar por ruído em moitas, dessaturar ~25%, variar tamanho e rotação.
+3. Trilha de terra lisa e desfocada, em resolução menor que as árvores e recortada contra a grama: textura com pedriscos e sulcos na mesma densidade de pixels e borda com tufos.
+
+## Achados do robô (ciclo 3), para a equipe Mapas
+
+- Eldoria (2822, 426) e (68, 3497) são a MESMA ilha de 7.650 células (parece o anel de fora da cidade, caixa 48..7152 × 48..5008), sem ligação com o spawn; fica a 293 px e 683 px da área alcançável. Decidir se é buraco na máscara ou área fechada de propósito.
+- Rotas: Eldoria → portais do sul 1,04× a reta (bom); Floresta → Caverna 1,29×.
+- O laço de combate do robô ainda conta tempo de processo: sob carga um abate pode "não morrer em 25 s". Trocar para `physics_frame`, como na caminhada.
+- O teste automático fica muito lento no menu "Mapa" sob carga (llvmpipe; provável ColorRect de névoa por célula de 48 px no painel do mapa). Conferir desempenho do painel no celular.
+
+## Crítica dos jurados no ciclo 3 (maior ganho para o próximo)
+
+- [vídeo] Impacto no abate: congelamento de 50–80 ms e tremor curto no golpe que mata; nas mortes múltiplas, defasar 40–70 ms entre cada uma e variar o empurrão (até ~40 px no giro). Clarão branco de 1 quadro no golpe final.
+- [vídeo/gráfico] Números de dano empilham na AoE ("-87-84"): agrupar multi-hit, deslocar, "pop" de escala e durar ~0,6 s. Maior poluição na tela hoje.
+- [gráfico] Carcaça meio transparente é atravessada pelos vivos e fica fantasmagórica: esmaecer só no fim. Tufos de poeira nascem na altura do corpo; nascer rente ao chão.
+- [ui] Painel do HUD: contorno 6 pesou (3–4 px), alinhar ícones ao centro das barras, tirar faixas pretas, abreviar o ouro (1,2k).
+- [som] Compressor e limitador no bus Master (−1 dBTP, alvo −16 LUFS no celular) e limitar vozes do mesmo som; salto de ~19 dB entre combate e ambiente.
+- [som] Voz tonal de verdade nos javalis (f0 estável 150–300 Hz, autocorrelação > 0,5); `javali_investida` ainda tem saltos no meio (ruído de 2–5 kHz); exagerar atenuação por distância e pan.
+- [vídeo] Herói: golpe com antecipação e continuação visíveis.
+
 ## Achados do robô jogador (ciclo 2), para a equipe Mapas conferir à mão
 
 - Eldoria: pontos (2822, 426) e (68, 3497) estão "livres" em `_is_point_blocked` mas sem rota a partir do spawn (área isolada ou buraco na máscara).

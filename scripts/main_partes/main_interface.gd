@@ -13,7 +13,7 @@ func _layout_status_hud() -> void:
 	_set_control_rect(hud_frame, hud_status_pos, panel_size)
 	_set_control_rect(hud_skin_rect, hud_status_pos, panel_size)
 	_set_control_rect(hud_label, hud_status_pos + HUD_LABEL_POS * scale, HUD_LABEL_SIZE * scale)
-	_set_label_font_size(hud_label, int(round(13.0 * scale)))
+	_set_label_font_size(hud_label, int(round(14.0 * scale)))
 	var bar_size := HUD_BAR_SIZE * scale
 	_set_progress_bar_rect(hp_bar, hud_status_pos + HUD_HP_BAR_POS * scale, bar_size)
 	_set_progress_bar_rect(mana_bar, hud_status_pos + HUD_MP_BAR_POS * scale, bar_size)
@@ -21,7 +21,7 @@ func _layout_status_hud() -> void:
 	_set_control_rect(hp_label, hp_bar.position, bar_size)
 	_set_control_rect(mana_label, mana_bar.position, bar_size)
 	_set_control_rect(xp_value_label, xp_bar.position, bar_size)
-	var value_font_size: int = maxi(9, int(round(11.0 * scale)))
+	var value_font_size: int = maxi(13, int(round(16.0 * scale)))
 	_set_label_font_size(hp_label, value_font_size)
 	_set_label_font_size(mana_label, value_font_size)
 	_set_label_font_size(xp_value_label, value_font_size)

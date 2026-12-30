@@ -7,7 +7,8 @@ Variantes <nome>_1.._N: o AudioManager sorteia uma delas quando existem.
 Nomes usados pelo AudioManager.play_sfx(): golpe, dano, moeda, item, nivel, missao_aceita,
 missao_concluida, clique, abrir, casco, chefe_aviso, vitoria, erro.
 Vozes de monstro (AudioManager.play_sfx_em, posicional): javali_grunhido_1..3, javali_guincho,
-javali_investida, javali_dor_1..2, mob_grunhido.
+javali_investida, javali_dor_1..2, mob_grunhido, baque_morte_1..3.
+Todo efeito sai com fade de 5 ms na entrada e na saida (sem clique).
 """
 import wave
 from pathlib import Path
@@ -72,8 +73,11 @@ def norm_rms(x, rms_db=-14.0, peak=0.89):
     r = np.sqrt(np.mean(x ** 2)) + 1e-9
     x = x * (10 ** (rms_db / 20) / r)
     m = np.abs(x).max()
-    if m > peak:  # limitador simples: comprime so os picos
-        x = np.tanh(x / peak * 1.2) * peak / np.tanh(1.2)
+    if m > peak:  # limitador de joelho suave: abaixo de 70% do pico nao mexe, acima tende ao pico sem passar
+        # (o antigo tanh(x/pico*1.2)/tanh(1.2) chegava a 1,07 e o clip cortava seco em 0 dBFS)
+        k = peak * 0.7
+        a = np.abs(x)
+        x = np.where(a > k, np.sign(x) * (k + (peak - k) * np.tanh((a - k) / (peak - k))), x)
     return x
 
 
@@ -187,9 +191,13 @@ def trato(x, forms):
     return sum(ressoa(x, fc, bw) * gn for fc, bw, gn in forms)
 
 
-def pulsos(r, f0, jitter=0.12, shimmer=0.45, pula=0.12, sub=0.35, ar=0.6):
-    """fonte de garganta: cada pulso tem periodo e forca sorteados; ar soprado preso a cada pulso"""
+def pulsos(r, f0, jitter=0.12, shimmer=0.45, pula=0.12, sub=0.35, ar=0.6, vib=0.0):
+    """fonte de garganta: cada pulso tem periodo e forca sorteados; ar soprado preso a cada pulso.
+    vib: profundidade do vibrato (fracao; taxa sorteada 5-8 Hz) para a voz ter altura que se ouve"""
     n = len(f0)
+    if vib > 0:
+        x = np.arange(n) / SR
+        f0 = f0 * (1 + vib * np.sin(2 * np.pi * r.uniform(5, 8) * x + r.uniform(0, 6.28)))
     src = np.zeros(n)
     sopro = r.standard_normal(n)
     env_ar = np.zeros(n)
@@ -222,21 +230,24 @@ def hp(sig, fc=180):
     return np.fft.irfft(np.fft.rfft(sig) * (1 / (1 + (fc / np.maximum(f, 1)) ** 6)), len(sig))
 
 
-def ronco_porco(r, d, f0s, f1s, f2s, nasal=0.8, ar=0.9, rouco=0.35, brilho=2000):
-    """'oinc' nasal pulsado: f0s/f1s/f2s = pontos [(fracao, Hz)] proprios de cada variante"""
-    f0 = caminho(r, d, f0s, 0.10, 25)
-    src, aspi = pulsos(r, f0, jitter=0.16, shimmer=0.5, pula=0.18, sub=rouco, ar=ar)
+def ronco_porco(r, d, f0s, f1s, f2s, nasal=0.8, ar=0.4, rouco=0.35, brilho=2000, alto=1.9):
+    """'oinc' nasal pulsado: f0s/f1s/f2s = pontos [(fracao, Hz)] proprios de cada variante.
+    ciclo 3: f0 x alto (os pontos antigos ficavam em 50-100 Hz e o passa-alta comia a altura),
+    menos jitter/pulsos falhados/ar e vibrato leve: tem nota, mas continua rouco (nao e bipe)"""
+    f0 = caminho(r, d, f0s, 0.06, 25) * alto
+    src, aspi = pulsos(r, f0, jitter=0.05, shimmer=0.3, pula=0.05, sub=rouco * 0.6, ar=ar, vib=0.03)
     f1 = caminho(r, d, f1s, 0.10, 14)
     f2 = caminho(r, d, f2s, 0.08, 12)
     f3 = f2 * r.uniform(1.75, 2.05) * caminho(r, d, [(0, 1), (1, 1)], 0.06, 10)
     n = len(f0)
     ex = src * 0.55 + aspi
     voz = trato(ex, [(np.full(n, 300.0) * caminho(r, d, [(0, 1), (1, 1)], 0.05), np.full(n, 120.0), nasal),  # polo nasal
+                     (np.full(n, 1000.0) * caminho(r, d, [(0, 1), (1, 1)], 0.05), np.full(n, 160.0), 0.4 * nasal),  # murmurio nasal do focinho
                      (f1, f1 * 0.35, 1.0), (f2, f2 * 0.22, 0.55), (f3, f3 * 0.18, 0.22)])
     # anti-ressonancia nasal: tira um vale que anda (nao fica parado num ponto)
     vale = ressoa(voz, f1 * 1.9, f1 * 0.5)
     voz = voz - vale * 0.6
-    focinho = band(r.standard_normal(n), 1500, 5000) * np.abs(aspi) ** 0.5 * 0.22  # ar raspando no focinho
+    focinho = band(r.standard_normal(n), 1500, 5000) * np.abs(aspi) ** 0.5 * 0.12  # ar raspando no focinho
     voz = band(voz / (np.abs(voz).max() + 1e-9), 1, brilho)  # boca fechada: agudo cai
     return (voz + focinho) * silaba(d, 0.008, 0.5 + r.uniform(0, 0.4))
 
@@ -247,7 +258,9 @@ def bufada(r, d=0.14, lo=900, hi=5500, at=0.004, grave=False):
     x = r.standard_normal(n)
     fc = caminho(r, d, [(0, r.uniform(2200, 2900)), (1, r.uniform(1100, 1500))], 0.12, 30) * (0.5 if grave else 1.0)
     s = band(x, lo, hi) * 0.3 + ressoa(x, fc, fc * 0.4) * 1.4
-    return s * np.minimum(np.arange(n) / (at * SR), 1) * np.exp(-np.arange(n) / (d * SR / 3.2))
+    s = s * np.minimum(np.arange(n) / (at * SR), 1) * np.exp(-np.arange(n) / (d * SR / 3.2))
+    s[-int(0.015 * SR):] *= np.linspace(1, 0, int(0.015 * SR)) ** 2  # fecha em zero (sem degrau no fim)
+    return s
 
 
 JAVALI_GRUNHIDO = [  # 3 caminhos diferentes de garganta e boca
@@ -301,16 +314,16 @@ def casco_terra(r, forca=1.0):
 def javali_guincho():
     """preparacao da investida: bufada, ronco, guincho rasgado subindo e a pata raspando a terra"""
     r = np.random.default_rng(404)
-    s = bufada(r, 0.16, 800, 5000) * 0.7
-    s = mix(s, ronco_porco(r, 0.12, [(0, 75), (1, 60)], [(0, 450), (1, 380)], [(0, 1100), (1, 1300)]) * 0.7, 0.1)
+    s = bufada(r, 0.16, 800, 5000, at=0.012) * 0.7  # ciclo 4: abre em 12 ms (subia 0->0,42 em 2 ms)
+    s = mix(s, ronco_porco(r, 0.12, [(0, 75), (1, 60)], [(0, 450), (1, 380)], [(0, 1100), (1, 1300)]) * 0.8, 0.1)
     d = 0.5
-    f0 = caminho(r, d, [(0, 300), (0.5, 560), (0.8, 640), (1, 520)], 0.06, 30)
-    src, aspi = pulsos(r, f0, jitter=0.07, shimmer=0.35, pula=0.06, sub=0.25, ar=1.2)
+    f0 = caminho(r, d, [(0, 300), (0.5, 560), (0.8, 640), (1, 520)], 0.05, 30)
+    src, aspi = pulsos(r, f0, jitter=0.05, shimmer=0.3, pula=0.04, sub=0.25, ar=0.5, vib=0.025)
     n = len(f0)
     f1 = caminho(r, d, [(0, 700), (0.6, 1100), (1, 900)], 0.08, 16)
     f2 = caminho(r, d, [(0, 1500), (0.5, 2300), (1, 1900)], 0.07, 14)
     g = trato(src * 0.6 + aspi, [(f1, f1 * 0.3, 1.0), (f2, f2 * 0.2, 0.7), (f2 * 1.6, f2 * 0.3, 0.35)])
-    g = band(g / (np.abs(g).max() + 1e-9), 1, 4200) + band(r.standard_normal(n), 2500, 6000) * np.abs(aspi) ** 0.5 * 0.18
+    g = band(g / (np.abs(g).max() + 1e-9), 1, 4200) + band(r.standard_normal(n), 2500, 6000) * np.abs(aspi) ** 0.5 * 0.1
     x = np.linspace(0, 1, n)
     g *= np.minimum(x / 0.2, 1) * np.minimum((1 - x) / 0.15, 1)
     s = mix(s, g * 0.75, 0.24)
@@ -332,26 +345,36 @@ def javali_investida():
             s = mix(s, bufada(r, 0.08, 700, 4500) * 0.45, at + 0.02)
         at += passo_s * r.uniform(0.8, 1.15)
         passo_s *= 0.9
-    s = mix(s, ronco_porco(r, 0.16, [(0, 90), (1, 70)], [(0, 520), (1, 400)], [(0, 1250), (1, 1000)], ar=1.1) * 0.5, 0.05)
+    s = mix(s, ronco_porco(r, 0.16, [(0, 90), (1, 70)], [(0, 520), (1, 400)], [(0, 1250), (1, 1000)], ar=0.5) * 0.6, 0.05)
     tranco = mix(casco_terra(r, 1.3), cascalho(r, 0.12, 25, 0.8), 0.005)
     return hp(mix(s, tranco, at))
 
 
 def javali_dor(v):
-    """dor: guincho curto rasgado que quebra e cai; comeca 40 ms depois para nao tapar o impacto"""
+    """dor: guincho curto rasgado que quebra e cai; comeca 40 ms depois para nao tapar o impacto.
+    ciclo 3: o guincho termina numa cauda exponencial de ~70 ms (antes (1-x)^0.8 cortava seco em
+    ~0,23 s) e a bufada final entra em crossfade por cima da cauda"""
     r = np.random.default_rng((606, 707)[v])
     d = (0.24, 0.3)[v]
-    f0 = caminho(r, d, [[(0, 420), (0.15, 720), (0.5, 560), (1, 280)], [(0, 380), (0.25, 600), (0.45, 480), (0.7, 520), (1, 240)]][v], 0.07, 35)
-    src, aspi = pulsos(r, f0, jitter=0.08, shimmer=0.45, pula=0.1, sub=0.3, ar=1.4)
+    cauda = 0.07
+    dt = d + cauda * 1.6  # o som continua durante a cauda (a altura so segue caindo)
+    q = d / dt
+
+    def pts(lst):  # os caminhos originais ocupam os primeiros d segundos; depois seguem do ultimo valor
+        return [(a * q, b) for a, b in lst] + [(1, lst[-1][1] * 0.85)]
+    f0 = caminho(r, dt, pts([[(0, 420), (0.15, 720), (0.5, 560), (1, 280)], [(0, 380), (0.25, 600), (0.45, 480), (0.7, 520), (1, 240)]][v]), 0.05, 35)
+    src, aspi = pulsos(r, f0, jitter=0.05, shimmer=0.35, pula=0.05, sub=0.3, ar=0.55, vib=0.03)
     n = len(f0)
-    f1 = caminho(r, d, [[(0, 1250), (0.3, 850), (0.6, 1100), (1, 600)], [(0, 700), (0.35, 1200), (0.7, 800), (1, 550)]][v], 0.12, 20)
-    f2 = caminho(r, d, [[(0, 2200), (0.4, 1800), (1, 1500)], [(0, 1700), (0.5, 2400), (1, 1600)]][v], 0.08, 16)
+    f1 = caminho(r, dt, pts([[(0, 1250), (0.3, 850), (0.6, 1100), (1, 600)], [(0, 700), (0.35, 1200), (0.7, 800), (1, 550)]][v]), 0.12, 20)
+    f2 = caminho(r, dt, pts([[(0, 2200), (0.4, 1800), (1, 1500)], [(0, 1700), (0.5, 2400), (1, 1600)]][v]), 0.08, 16)
     g = trato(src * 0.5 + aspi, [(f1, f1 * 0.3, 1.0), (f2, f2 * 0.2, 0.65), (f2 * 1.55, f2 * 0.3, 0.3)])
-    g = band(g / (np.abs(g).max() + 1e-9), 1, 4500) + band(r.standard_normal(n), 2000, 6000) * np.abs(aspi) ** 0.5 * 0.2
-    x = np.linspace(0, 1, n)
-    g *= np.minimum(x / 0.05, 1) * (1 - x) ** 0.8
+    g = band(g / (np.abs(g).max() + 1e-9), 1, 4500) + band(r.standard_normal(n), 2000, 6000) * np.abs(aspi) ** 0.5 * 0.1
+    x = np.arange(n) / SR
+    corpo = np.minimum(x / (0.05 * d), 1) * (1 - np.minimum(x / d, 1) * 0.55)  # cai ate 45% em d
+    g *= corpo * np.exp(-np.maximum(x - d, 0) / (cauda / 3.0))  # depois de d: cauda exponencial (-26 dB em 70 ms)
+    g[-int(0.004 * SR):] *= np.linspace(1, 0, int(0.004 * SR))
     s = mix(np.zeros(int(0.04 * SR)), g, 0.04)
-    return hp(mix(s, bufada(r, 0.1, 700, 4000) * 0.35, 0.04 + d * 0.8))
+    return hp(mix(s, bufada(r, 0.12, 700, 4000, at=0.04) * 0.26, 0.04 + d * 0.85))  # crossfade: entra em 30 ms sobre a cauda
 
 
 def mob_grunhido():
@@ -359,16 +382,53 @@ def mob_grunhido():
     r = np.random.default_rng(808)
     d = 0.42
     s = ronco_porco(r, d, [(0, 52), (0.4, 66), (1, 44)], [(0, 340), (0.5, 470), (1, 360)],
-                    [(0, 820), (0.45, 1050), (1, 760)], nasal=0.4, ar=1.1, rouco=0.5, brilho=1900)
+                    [(0, 820), (0.45, 1050), (1, 760)], nasal=0.4, ar=0.5, rouco=0.5, brilho=1900, alto=1.5)
     return hp(mix(bufada(r, 0.1, 600, 3500) * 0.4, s, 0.03))
+
+
+def baque_morte(v):
+    """corpo caindo na terra (morte com peso, ciclo 4): massa grave de 80-150 Hz que afunda,
+    'fump' de terra abafado (ataque mais lento que o impacto, sem estalo agudo) e um pouco de
+    cascalho/poeira assentando. Cada variante com seu corpo, peso e hora do cascalho."""
+    r = np.random.default_rng((909, 919, 929)[v])
+    d = 0.42
+    n = int(d * SR)
+    x = np.arange(n) / SR
+    f0 = r.uniform(135, 155)
+    f1 = r.uniform(72, 84)
+    f = f1 + (f0 - f1) * np.exp(-x / r.uniform(0.05, 0.08))  # a altura afunda: 150 -> 80 Hz
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    e = np.minimum(x / 0.006, 1) * np.exp(-x / r.uniform(0.09, 0.12))
+    massa = (np.sin(ph) + 0.55 * np.sin(2 * ph) + 0.3 * np.sin(3 * ph)) * e  # 2o/3o harmonico: aparece no celular
+    fump = band(r.standard_normal(n), 90, r.uniform(450, 650)) * np.minimum(x / 0.004, 1) * np.exp(-x / 0.035)
+    terra = band(r.standard_normal(n), 400, 2200) * np.minimum(x / 0.003, 1) * np.exp(-x / 0.02) * 0.35
+    s = massa * 1.0 + fump * 0.9 + terra
+    s = mix(s, cascalho(r, 0.09, int(r.integers(8, 14)), 0.35), r.uniform(0.03, 0.05))
+    s = mix(s, band(r.standard_normal(int(0.2 * SR)), 600, 3000) * silaba(0.2, 0.03, 1.6) * 0.06, 0.06)  # poeira assentando
+    return band(s, 55, 9000)
+
+
+def fade(x, ms=5.0):
+    """entrada/saida de ms (3-5) em todo efeito: 1a/ultima amostra em zero, sem clique de degrau"""
+    k = min(int(ms / 1000 * SR), len(x) // 2)
+    if k > 0:
+        rampa = np.sin(np.linspace(0, np.pi / 2, k)) ** 2
+        x = x.copy()
+        x[:k] *= rampa
+        x[-k:] *= rampa[::-1]
+    return x
 
 
 # nivel de energia por som (dB RMS); os de combate mais altos (celular), passos baixos
 RMS = {"golpe": -16, "impacto": -13, "impacto_forte": -12, "morte_javali": -15, "dano": -14,
        "esquiva": -18, "giro": -15, "passo": -24, "chefe_aviso": -15,
        # vozes dos monstros: bem abaixo dos golpes (o combate nao pode engordar)
-       "javali_grunhido": -21, "javali_guincho": -21, "javali_investida": -20, "javali_dor": -21,
-       "mob_grunhido": -21}
+       # ciclo 3: +1,5 dB (sumiam sob os golpes), o pico continua em PICO_VOZ
+       # (medido nos wav do ciclo 2: o limitador antigo inflava o RMS de alguns acima da tabela)
+       "javali_grunhido": -17.1, "javali_guincho": -18.1, "javali_investida": -16.8, "javali_dor": -19.4,
+       "mob_grunhido": -17.0,
+       "baque_morte": -14.0}
+PICO = {"baque_morte": 0.87}  # -1,2 dBFS (pedido: pico <= -1 dBFS)
 PICO_VOZ = 0.85  # -1,4 dBFS: vozes nunca chegam no limite
 
 SFX = {
@@ -410,6 +470,8 @@ SFX = {
     "javali_investida": javali_investida,
     **{f"javali_dor_{v + 1}": (lambda v=v: javali_dor(v)) for v in range(2)},
     "mob_grunhido": mob_grunhido,
+    # baque do corpo do javali no chao (enemy.gd::_spawn_death_animation, posicional)
+    **{f"baque_morte_{v + 1}": (lambda v=v: baque_morte(v)) for v in range(3)},
 }
 
 if __name__ == "__main__":
@@ -419,9 +481,13 @@ if __name__ == "__main__":
     for name in nomes:
         fn = SFX[name]
         base = name.split("_")[0] if name.startswith("passo") else name.rstrip("_0123456789")
-        x = norm_rms(fn(), RMS[base]) if base in RMS else norm(fn())
-        if name.startswith(("javali_", "mob_")):
+        voz = name.startswith(("javali_", "mob_"))
+        x = norm_rms(fn(), RMS[base], PICO_VOZ if voz else PICO.get(base, 0.89)) if base in RMS else norm(fn())
+        if voz:
             x = x * min(1.0, PICO_VOZ / (np.abs(x).max() + 1e-9))
+        if base in PICO:  # teto proprio (o limitador de norm_rms tende ao pico; aqui garante)
+            x = x * min(1.0, PICO[base] / (np.abs(x).max() + 1e-9))
+        x = fade(x, 5.0)  # ciclo 4: todos os efeitos abrem e fecham em zero
         x = np.concatenate([x, np.zeros(int(0.02 * SR))])
         with wave.open(str(OUT / f"{name}.wav"), "wb") as w:
             w.setnchannels(1)

@@ -424,6 +424,10 @@ func _testar_jogo() -> void:
 	_testar_sistemico(player)
 	_coletar_erros("sistemico")
 
+	# --- morte com peso: corpo desliza e o drop pula (e no celular fraco, sem pulo) ---
+	await _testar_morte_com_peso(player)
+	_coletar_erros("morte com peso")
+
 	# --- morte custa niveis (mesma conta do servidor) ---
 	var antes_morte := [player.get("level"), player.get("xp"), player.get("raw_ataque"), player.get("raw_defesa")]
 	player.set("level", 30)
@@ -730,6 +734,69 @@ func _testar_cinco_tecnicas(player: Node2D) -> void:
 	_checar(balancando >= 50, "vento nas folhas: %d plantas balancando" % balancando)
 
 
+# Mata um javali do mapa perto do heroi e mede: quanto o corpo deslizou e quanto o
+# desenho do drop subiu (o no do drop fica parado). Devolve Vector2(deslize, pulo).
+func _matar_javali_medindo(player: Node2D) -> Vector2:
+	var world: Node = main.get("world")
+	var alvo: Node2D = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and not bool(e.get("boss")) and str(e.get("enemy_name")).contains("Javali"):
+			alvo = e
+			break
+	if alvo == null:
+		return Vector2(-1, -1)
+	alvo.global_position = player.global_position + Vector2(56, 0)
+	await _esperar(0.05)
+	var antes := {}
+	for d in get_tree().get_nodes_in_group("drops"):
+		antes[d] = true
+	for c in world.get_children():
+		antes[c] = true
+	alvo.call("receive_damage", 999999)
+	await get_tree().process_frame
+	var corpo: Node2D = null
+	for c in world.get_children():
+		if c is Node2D and c.has_meta("morte_inicio") and not antes.has(c):
+			corpo = c
+	var drops: Array = []
+	for d in get_tree().get_nodes_in_group("drops"):
+		if not antes.has(d):
+			drops.append(d)
+	if drops.is_empty():  # o javali nao soltou nada desta vez: solta uma moeda no lugar
+		main.call("_spawn_coin_drop", 1, player.global_position + Vector2(90, 0))
+		for d in get_tree().get_nodes_in_group("drops"):
+			if not antes.has(d):
+				drops.append(d)
+	var pulo := 0.0
+	var t := 0.0
+	while t < 0.32:
+		for d in drops:
+			if is_instance_valid(d):
+				var spr: Sprite2D = d.get("sprite")
+				pulo = maxf(pulo, float(d.get_meta("pulo_base_y", spr.position.y)) - spr.position.y)
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	await _esperar(0.05)
+	var deslize := 0.0
+	if corpo != null and is_instance_valid(corpo):
+		deslize = corpo.global_position.distance_to(corpo.get_meta("morte_inicio"))
+	return Vector2(deslize, pulo)
+
+
+func _testar_morte_com_peso(player: Node2D) -> void:
+	var q0: int = Atmosfera.qualidade
+	var hf0: bool = HitFeedback.ativo
+	HitFeedback.ativo = true
+	Atmosfera.qualidade = Atmosfera.Qualidade.ALTA  # direto (sem salvar a configuracao do jogador)
+	var alta := await _matar_javali_medindo(player)
+	_checar(alta.x >= 12.0 and alta.y >= 10.0, "morte com peso: o corpo do javali desliza (%.0f px) e o drop pula (%.0f px)" % [alta.x, alta.y])
+	Atmosfera.qualidade = Atmosfera.Qualidade.BAIXA
+	var baixa := await _matar_javali_medindo(player)
+	_checar(baixa.y >= 0.0 and baixa.y < 1.0 and baixa.x < 1.0, "qualidade Baixa: morte como antes e drop sem pulo (deslize %.0f px, pulo %.0f px)" % [maxf(baixa.x, 0.0), maxf(baixa.y, 0.0)])
+	Atmosfera.qualidade = q0
+	HitFeedback.ativo = hf0
+
+
 func _testar_sistemico(player: Node2D) -> void:
 	var sis: Node = get_node("/root/Sistemico")
 	if not _checar(bool(sis.get("ativo")), "sistemico ligado na Floresta (mapa de materiais carregado)"):
@@ -822,7 +889,14 @@ func _altura_visivel(spr: Sprite2D) -> Vector2:
 		img.decompress()
 	var fw := tex.get_width() / maxi(1, spr.hframes)
 	var u := img.get_region(Rect2i(spr.frame * fw, 0, fw, tex.get_height())).get_used_rect()
-	return Vector2(u.size.x, u.size.y) * spr.global_scale.abs()
+	# escala BASE (sem o achatamento passageiro do golpe/andar): inimigo usa visual_base_scale,
+	# NPC a escala do proprio sprite; vezes a escala dos pais
+	var base: Vector2 = spr.scale
+	var dono := spr.get_parent()
+	if dono != null and dono.get("visual_base_scale") != null:
+		base = dono.get("visual_base_scale")
+	var pais := (dono as Node2D).global_scale if dono is Node2D else Vector2.ONE
+	return Vector2(u.size.x, u.size.y) * (base * pais).abs()
 
 
 func _conferir_tamanhos(map_id: String) -> void:

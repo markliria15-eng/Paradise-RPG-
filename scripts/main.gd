@@ -861,13 +861,21 @@ func _build_ui() -> void:
 	hud_skin_rect = _make_texture_rect("res://assets/ui/hud/bars/player_status_panel_clean.png", HUD_PANEL_POS, HUD_PANEL_SIZE)
 	hud_skin_rect.z_index = 89
 
+	if hud_text_font == null:
+		hud_text_font = FontVariation.new()
+		hud_text_font.base_font = ThemeDB.fallback_font
+		hud_text_font.variation_embolden = HUD_TEXT_EMBOLDEN
 	hud_label = Label.new()
 	hud_label.z_index = 95
+	hud_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hud_label.clip_text = true
 	hud_label.add_theme_color_override("font_color", Color("#f7e6b1"))
 	hud_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	hud_label.add_theme_font_override("font", hud_text_font)
+	hud_label.add_theme_constant_override("outline_size", HUD_TEXT_OUTLINE_SIZE)
+	hud_label.add_theme_color_override("font_outline_color", HUD_TEXT_OUTLINE_COLOR)
 	hud_label.add_theme_constant_override("shadow_offset_x", 1)
 	hud_label.add_theme_constant_override("shadow_offset_y", 1)
 	hud_label.add_theme_font_size_override("font_size", 12)
@@ -892,6 +900,9 @@ func _build_ui() -> void:
 	hp_label.z_index = 94
 	hp_label.add_theme_color_override("font_color", Color("#ffd9d9"))
 	hp_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	hp_label.add_theme_font_override("font", hud_text_font)
+	hp_label.add_theme_constant_override("outline_size", HUD_TEXT_OUTLINE_SIZE)
+	hp_label.add_theme_color_override("font_outline_color", HUD_TEXT_OUTLINE_COLOR)
 	hp_label.add_theme_constant_override("shadow_offset_x", 1)
 	hp_label.add_theme_constant_override("shadow_offset_y", 1)
 	hp_label.add_theme_font_size_override("font_size", 14)
@@ -906,6 +917,9 @@ func _build_ui() -> void:
 	mana_label.z_index = 94
 	mana_label.add_theme_color_override("font_color", Color("#d8e5ff"))
 	mana_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	mana_label.add_theme_font_override("font", hud_text_font)
+	mana_label.add_theme_constant_override("outline_size", HUD_TEXT_OUTLINE_SIZE)
+	mana_label.add_theme_color_override("font_outline_color", HUD_TEXT_OUTLINE_COLOR)
 	mana_label.add_theme_constant_override("shadow_offset_x", 1)
 	mana_label.add_theme_constant_override("shadow_offset_y", 1)
 	mana_label.add_theme_font_size_override("font_size", 14)
@@ -920,6 +934,9 @@ func _build_ui() -> void:
 	xp_value_label.z_index = 94
 	xp_value_label.add_theme_color_override("font_color", Color("#f8e4aa"))
 	xp_value_label.add_theme_color_override("font_shadow_color", Color.BLACK)
+	xp_value_label.add_theme_font_override("font", hud_text_font)
+	xp_value_label.add_theme_constant_override("outline_size", HUD_TEXT_OUTLINE_SIZE)
+	xp_value_label.add_theme_color_override("font_outline_color", HUD_TEXT_OUTLINE_COLOR)
 	xp_value_label.add_theme_constant_override("shadow_offset_x", 1)
 	xp_value_label.add_theme_constant_override("shadow_offset_y", 1)
 	xp_value_label.add_theme_font_size_override("font_size", 14)

@@ -19,6 +19,10 @@ func _ready() -> void:
 		accent_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		accent_sprite.z_index = 1
 	label.z_index = 2
+	# rotulo legivel sobre a areia (ciclo 4): contorno escuro grosso e fonte um pouco maior
+	label.add_theme_font_size_override("font_size", 16)
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_color_override("font_outline_color", Color(0.1, 0.07, 0.04, 0.95))
 
 func _process(delta: float) -> void:
 	life_time += delta
@@ -29,6 +33,7 @@ func setup(name_value: String, amount_value: int = 1) -> void:
 	is_coin = false
 	label.text = "%s x%d" % [item_name, amount]
 	_apply_visual_profile(item_name)
+	_pular.call_deferred()
 
 func setup_coin(amount_value: int) -> void:
 	item_name = "Moedas"
@@ -42,6 +47,46 @@ func setup_coin(amount_value: int) -> void:
 	sprite.position = Vector2.ZERO
 	sprite.z_index = 0
 	label.position = Vector2(-55.0, -34.0)
+	_pular.call_deferred()
+
+# Pulinho do drop ao cair (so o desenho: a posicao do no e o collect_delay nao mudam).
+# Sobe 26 px, desce, quica 6 px e achata no pouso; o nome so aparece depois de pousar.
+# Desligado no celular fraco (qualidade Baixa) ou com o HitFeedback desligado.
+var _pulo_tween: Tween
+
+func _pular() -> void:
+	if not is_inside_tree() or bool(get_meta("manual_collect", false)):
+		return  # coletavel do mapa (erva, minerio) ja esta no chao
+	if not HitFeedback.ativo or Atmosfera.qualidade == Atmosfera.Qualidade.BAIXA:
+		return
+	if _pulo_tween != null and _pulo_tween.is_valid():
+		_pulo_tween.kill()
+	var alvos: Array[Sprite2D] = [sprite]
+	if accent_sprite != null and accent_sprite.visible:
+		alvos.append(accent_sprite)
+	var base_y: Array[float] = []
+	var base_s: Array[Vector2] = []
+	for s in alvos:
+		base_y.append(s.position.y)
+		base_s.append(s.scale)
+	set_meta("pulo_base_y", base_y[0])
+	label.visible = false
+	_pulo_tween = create_tween()
+	var etapas := [[-26.0, 0.16, Tween.EASE_OUT], [0.0, 0.18, Tween.EASE_IN], [-6.0, 0.05, Tween.EASE_OUT], [0.0, 0.05, Tween.EASE_IN]]
+	for etapa in etapas:
+		for i in alvos.size():
+			var t := _pulo_tween.parallel() if i > 0 else _pulo_tween
+			t.tween_property(alvos[i], "position:y", base_y[i] + float(etapa[0]), float(etapa[1])).set_trans(Tween.TRANS_QUAD).set_ease(etapa[2])
+	# pouso: achata e volta
+	for i in alvos.size():
+		alvos[i].scale = base_s[i]
+	for i in alvos.size():
+		var t := _pulo_tween.parallel() if i > 0 else _pulo_tween
+		t.tween_property(alvos[i], "scale", base_s[i] * Vector2(1.18, 0.82), 0.04)
+	for i in alvos.size():
+		var t := _pulo_tween.parallel() if i > 0 else _pulo_tween
+		t.tween_property(alvos[i], "scale", base_s[i], 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_pulo_tween.tween_callback(func() -> void: label.visible = true)
 
 func can_auto_collect() -> bool:
 	return life_time >= collect_delay

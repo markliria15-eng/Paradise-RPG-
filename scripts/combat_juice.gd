@@ -111,3 +111,68 @@ static func spawn_death_burst(world: Node, at: Vector2, texture: Texture2D, spri
 	dust.global_position = at + Vector2(0, -10)
 	dust.emitting = true
 	dust.get_tree().create_timer(1.2, false).timeout.connect(dust.queue_free)
+
+
+# Poeira do corpo caindo no chao (morte com peso), refeita no ciclo 4: nuvem bege-clara
+# (contraste de valor contra a terra arenosa), poucos tufos grandes e macios (textura radial,
+# nada de pontinhos quadrados) que sobem e se abrem por ~0,4 s e somem antes de 0,5 s, sem residuo.
+static var _tufo_tex: Texture2D
+
+static func _tufo() -> Texture2D:
+	if _tufo_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.55, Color(1, 1, 1, 0.6))
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		tex.width = 32
+		tex.height = 32
+		_tufo_tex = tex
+	return _tufo_tex
+
+static func poeira_chao(world: Node, pos: Vector2, dir: Vector2) -> void:
+	if world == null or not world.is_inside_tree():
+		return
+	var poeira := CPUParticles2D.new()
+	poeira.one_shot = true
+	poeira.explosiveness = 1.0  # todos de uma vez: tudo some junto antes de 0,5 s
+	var n := randi_range(7, 9)
+	if Atmosfera.qualidade == Atmosfera.Qualidade.MEDIA:
+		n = int(n * 0.5)
+	poeira.amount = n
+	poeira.lifetime = 0.42
+	poeira.texture = _tufo()
+	var lado := dir.x if dir != Vector2.ZERO else 0.0
+	poeira.direction = Vector2(lado * 0.7, -1.0).normalized()  # sobe, puxada pro lado do empurrao
+	poeira.spread = 75.0
+	poeira.initial_velocity_min = 25.0
+	poeira.initial_velocity_max = 70.0
+	poeira.damping_min = 60.0
+	poeira.damping_max = 110.0
+	poeira.gravity = Vector2(0, -35)  # continua subindo enquanto abre
+	poeira.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	poeira.emission_rect_extents = Vector2(18, 3)
+	poeira.scale_amount_min = 0.7
+	poeira.scale_amount_max = 1.1
+	var abre := Curve.new()  # o tufo nasce pequeno e se abre (volume)
+	abre.add_point(Vector2(0.0, 0.45))
+	abre.add_point(Vector2(0.6, 1.1))
+	abre.add_point(Vector2(1.0, 1.4))
+	poeira.scale_amount_curve = abre
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.93, 0.87, 0.74, 0.9))  # ~#edddbd: bege-clara, mais clara que a terra
+	ramp.set_color(1, Color(0.93, 0.87, 0.74, 0.0))
+	ramp.add_point(0.45, Color(0.91, 0.85, 0.72, 0.7))
+	poeira.color_ramp = ramp
+	poeira.z_index = 1997
+	poeira.z_as_relative = false
+	world.add_child(poeira)
+	poeira.global_position = pos
+	poeira.emitting = true
+	poeira.finished.connect(poeira.queue_free)
+	# reserva (sem lambda: a conexao some sozinha se a poeira ja foi liberada)
+	poeira.get_tree().create_timer(1.0, false).timeout.connect(poeira.queue_free)

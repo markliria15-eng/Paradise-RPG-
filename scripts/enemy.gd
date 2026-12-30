@@ -140,7 +140,7 @@ const ENEMY_SIZE := {
 	"Golem de Pedra": 1.6,
 	"Rei Javali": 1.9,
 	"Arquimago Corrompido": 2.4,  # chefe humanoide: bem maior que o heroi
-	"Matriarca Venenosa": 2.1,
+	"Matriarca Venenosa": 2.25,  # aranha larga: lado >= 1,8 heroi (regra chefe)
 	"Senhor das Colinas": 2.1,
 	"General Infernal": 2.3,
 	"Tita de Cristal": 2.4,
@@ -459,7 +459,11 @@ func receive_damage(amount: int) -> void:
 				CombatJuice.spawn_death_burst(world, sprite.global_position, sprite.texture, sprite.global_scale, sprite.flip_h)
 			else:
 				CombatJuice.spawn_death_burst(world, sprite.global_position, null, sprite.global_scale, sprite.flip_h)
-				_spawn_death_animation(world, death_frames)
+				# apply_hit_reaction sai cedo com vida <= 0: a direcao do golpe final sai daqui
+				var dir := Vector2.ZERO
+				if target != null and is_instance_valid(target):
+					dir = target.global_position.direction_to(global_position)
+				_spawn_death_animation(world, death_frames, dir)
 		if not boss:
 			Dificuldade.registrar_abate()
 		_soltar_ficha()
@@ -973,23 +977,62 @@ func _death_frames() -> Array:
 		return []
 	return _packed_frames_facing("death")
 
-func _spawn_death_animation(world: Node, frames: Array) -> void:
+func _spawn_death_animation(world: Node, frames: Array, dir: Vector2 = Vector2.ZERO) -> void:
 	# O inimigo sai da arvore na hora (drops/XP/respawn); a morte toca num sprite solto.
+	# Morte com peso (qualidade Media/Alta e HitFeedback ligado): o corpo desliza na direcao
+	# do golpe, da um pulinho, cai achatando e levanta poeira; depois esmaece e afunda.
+	var com_peso := HitFeedback.ativo and Atmosfera.qualidade != Atmosfera.Qualidade.BAIXA
+	var root := Node2D.new()
+	root.z_index = z_index
 	var corpse := Sprite2D.new()
 	corpse.texture = frames[0]
 	corpse.texture_filter = sprite.texture_filter
 	corpse.flip_h = sprite.flip_h
 	corpse.scale = visual_base_scale
-	corpse.z_index = z_index
-	world.add_child(corpse)
-	corpse.global_position = to_global(visual_base_position)
+	corpse.position = visual_base_position
+	root.add_child(corpse)
+	world.add_child(root)
+	root.global_position = global_position
 	var tween := corpse.create_tween()
 	for frame in frames.slice(1):
 		tween.tween_interval(DEATH_FRAME_TIME)
 		tween.tween_callback(corpse.set.bind("texture", frame))
-	tween.tween_interval(DEATH_HOLD_TIME)
-	tween.tween_property(corpse, "modulate:a", 0.0, 0.4)
-	tween.tween_callback(corpse.queue_free)
+	if not com_peso:
+		tween.tween_interval(DEATH_HOLD_TIME)
+		tween.tween_property(root, "modulate:a", 0.0, 0.4)
+		tween.tween_callback(root.queue_free)
+		return
+	if dir == Vector2.ZERO:
+		dir = Vector2.LEFT if corpse.flip_h else Vector2.RIGHT
+	var inicio := root.global_position
+	var desliza := dir * randf_range(22.0, 30.0) * Vector2(1.0, 0.72)
+	root.set_meta("morte_inicio", inicio)
+	var base_s := visual_base_scale
+	var base_p := visual_base_position
+	var pes := 20.0  # chao do inimigo (ver _fit_sprite_to_enemy)
+	var queda := root.create_tween()
+	queda.tween_property(root, "global_position", inicio + desliza, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var corpo := corpse.create_tween()
+	corpo.tween_property(corpse, "position:y", base_p.y - 8.0, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	corpo.tween_property(corpse, "position:y", base_p.y, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	corpo.tween_callback(func() -> void:
+		if is_instance_valid(world) and world.is_inside_tree():
+			CombatJuice.poeira_chao(world, root.global_position + Vector2(0, pes), dir)
+		# baque do corpo (ciclo 4): som proprio com corpo grave, variante/pitch/volume sorteados
+		AudioManager.play_sfx_em("baque_morte", root.global_position, randf_range(1.15, 1.5), 0.06, 0.86, 1.06))
+	# pouso: achata (1,12 x 0,88) com os pes presos no chao e volta em 0,1 s
+	corpo.tween_method(func(k: float) -> void:
+		var f: Vector2 = Vector2(1.12, 0.88).lerp(Vector2.ONE, k)
+		corpse.scale = base_s * f
+		corpse.position.y = pes + (base_p.y - pes) * f.y, 0.0, 1.0, 0.1)
+	# segura o corpo no chao: esmaece (alpha ate 0,6, sem escurecer: a silhueta nao some na terra)
+	# e afunda 3 px antes de sumir
+	var quadros := DEATH_FRAME_TIME * float(frames.size() - 1)
+	tween.tween_interval(maxf(0.0, 0.3 - quadros))
+	tween.tween_property(root, "modulate:a", 0.6, DEATH_HOLD_TIME)
+	tween.parallel().tween_property(corpse, "position:y", base_p.y + 3.0, DEATH_HOLD_TIME)
+	tween.tween_property(root, "modulate:a", 0.0, 0.4)
+	tween.tween_callback(root.queue_free)
 
 func _ensure_shadow() -> void:
 	if shadow_sprite != null:

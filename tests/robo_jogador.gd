@@ -3,7 +3,9 @@ extends Node
 #
 # 1. Entra no modo offline (Guerreiro), como tests/teste_automatico.gd.
 # 2. forest_boars e city_eldoria: anda ate cada portal (data/maps.json) e ate 8 pontos livres
-#    sorteados com semente fixa, medindo o tempo; se andar < 8 px em 3 s marca "travado" e desiste.
+#    sorteados com semente fixa, medindo o tempo. Segue a rota da busca em grade (32 px,
+#    _is_point_blocked) simplificada em retas livres; se andar < 8 px em 3 s num trecho marca
+#    "travado" e desiste. Alvo sem rota a partir do spawn vira "isolado" (tamanho da ilha).
 # 3. Floresta: 5 "Javali Selvagem", heroi com vida alta, ataque basico virado para o alvo,
 #    confere que a vida do javali cai e mede o tempo de cada abate (sinal killed).
 # 4. Espada de Ferro (data/recipes.json): so cria se o nivel de Ferreiro deixar; nao da materiais.
@@ -17,7 +19,7 @@ extends Node
 const ARQUIVOS_DO_JOGADOR := ["user://arcadia_realms_save.json", "user://hud_layout.json"]
 const PASTA_BACKUP := "user://_backup_robo"
 const RELATORIO := "user://robo/relatorio.json"
-const TEMPO_MAXIMO_S := 300.0  # relogio de parede, o robo inteiro
+const TEMPO_MAXIMO_S := 600.0  # relogio de parede, o robo inteiro (seguindo rotas leva mais que em reta)
 const MAPAS := ["forest_boars", "city_eldoria"]
 const PONTOS_POR_MAPA := 8
 const SEMENTE := 20261229
@@ -224,38 +226,43 @@ func _explorar_mapa(map_id: String) -> void:
 		alvos.append({"nome": "ponto %d" % achados, "pos": pos, "portal": false})
 	if achados < PONTOS_POR_MAPA:
 		_item(false, "%s: so achei %d pontos livres em %d tentativas" % [map_id, achados, tentativas])
-	var alcancaveis := {}
+	# busca em grade uma vez por mapa, a partir do spawn: cada celula guarda a celula de onde veio
+	var t_busca := Time.get_ticks_msec()
+	var pais := _mapa_alcancavel(spawn, tamanho)
+	info["busca"] = {"celulas_alcancaveis": pais.size(), "celula_px": int(CELULA), "ms": Time.get_ticks_msec() - t_busca}
 	for alvo in alvos:
 		if _sem_tempo():
 			break
+		var nome := "%s (%d, %d)" % [alvo["nome"], alvo["pos"].x, alvo["pos"].y]
+		var rota := _rota(pais, spawn, alvo["pos"])
+		if rota.is_empty():
+			# sem rota pelo mapa: nao e travamento do robo, o alvo fica numa ilha separada do spawn
+			var iso := _ilha(alvo["pos"], pais, tamanho)
+			info["alvos"].append({"alvo": nome, "chegou": false, "isolado": iso, "tempo_s": 0.0})
+			_item(false, "%s: %s ISOLADO (sem rota a partir do spawn; ilha de %d celulas%s, %d px ate a celula alcancavel mais proxima em (%d, %d))" % [map_id, nome, iso["celulas_da_ilha"], "+" if iso["ilha_truncada"] else "", iso["distancia_px"], iso["mais_proxima"][0], iso["mais_proxima"][1]])
+			continue
 		# cada alvo sai do spawn, para um travamento nao contaminar o proximo
 		if str(main.get("current_map")) != map_id or p.global_position.distance_to(spawn) > 4.0:
 			await _carregar(map_id, spawn)
-		var r: Dictionary = await _andar_ate(map_id, alvo["pos"], bool(alvo["portal"]))
-		r["alvo"] = "%s (%d, %d)" % [alvo["nome"], alvo["pos"].x, alvo["pos"].y]
+		var r: Dictionary = await _andar_ate(map_id, alvo["pos"], bool(alvo["portal"]), rota)
+		r["alvo"] = nome
+		var comp := 0.0
+		for k in range(1, rota.size()):
+			comp += (rota[k] as Vector2).distance_to(rota[k - 1])
+		var reta := spawn.distance_to(alvo["pos"])
+		r["rota"] = {"pontos": rota.size(), "comprimento_px": int(comp), "reta_px": int(reta), "razao": snappedf(comp / maxf(1.0, reta), 0.01)}
 		info["alvos"].append(r)
-		var txt := "%s: %s em %.1f s" % [map_id, r["alvo"], r["tempo_s"]]
-		if not r["chegou"]:
-			# o robo anda em linha reta; a busca em grade diz se havia caminho pelo mapa
-			if alcancaveis.is_empty():
-				if str(main.get("current_map")) != map_id:
-					await _carregar(map_id, spawn)
-				alcancaveis = _mapa_alcancavel(spawn, tamanho)
-			var ca := _celula(alvo["pos"])
-			var existe := false
-			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				if alcancaveis.has(ca + d):
-					existe = true
-			r["rota_existe"] = existe
-			r["rota_txt"] = " | rota pelo mapa: %s" % ("existe (o robo anda em linha reta)" if existe else "NAO EXISTE a partir do spawn")
+		var txt := "%s: %s em %.1f s" % [map_id, nome, r["tempo_s"]]
+		if alvo["portal"]:
+			txt += " [rota %d px / reta %d px = %.2f]" % [r["rota"]["comprimento_px"], r["rota"]["reta_px"], r["rota"]["razao"]]
 		if r["chegou"]:
 			if r.has("levou_para"):
 				txt += " (portal levou para %s)" % r["levou_para"]
 			_item(true, txt)
 		elif r["travado_em"] != null:
-			_item(false, txt + " TRAVADO em (%d, %d) [%s]" % [r["travado_em"][0], r["travado_em"][1], r.get("bloqueio", "?")] + r.get("rota_txt", ""))
+			_item(false, txt + " TRAVADO em (%d, %d) [%s] no trecho %d/%d indo para (%d, %d)" % [r["travado_em"][0], r["travado_em"][1], r.get("bloqueio", "?"), r.get("trecho", 0), rota.size() - 1, r.get("indo_para", [0, 0])[0], r.get("indo_para", [0, 0])[1]] + ("" if not r.has("colidiu_com") else " colidiu com " + str(r["colidiu_com"])))
 		else:
-			_item(false, txt + " NAO CHEGOU (%s, parou a %d px)" % [r.get("motivo", "?"), r.get("faltou_px", 0)] + r.get("rota_txt", ""))
+			_item(false, txt + " NAO CHEGOU (%s, parou a %d px)" % [r.get("motivo", "?"), r.get("faltou_px", 0)])
 
 
 const CELULA := 32.0
@@ -266,11 +273,12 @@ func _celula(pos: Vector2) -> Vector2i:
 
 
 # busca em largura numa grade de 32 px usando _is_point_blocked (o mesmo teste do jogo);
-# devolve as celulas que se alcancam a partir do spawn
+# devolve as celulas que se alcancam a partir do spawn; o valor de cada uma e a celula-pai
+# (de onde a busca veio), para montar a rota; a origem e pai dela mesma
 func _mapa_alcancavel(origem: Vector2, tamanho: Vector2) -> Dictionary:
 	var vistos := {}
 	var fila: Array = [_celula(origem)]
-	vistos[fila[0]] = true
+	vistos[fila[0]] = fila[0]
 	var limite := Vector2i(int(tamanho.x / CELULA), int(tamanho.y / CELULA))
 	var i := 0
 	while i < fila.size():
@@ -280,23 +288,125 @@ func _mapa_alcancavel(origem: Vector2, tamanho: Vector2) -> Dictionary:
 			var n: Vector2i = c + d
 			if n.x < 0 or n.y < 0 or n.x > limite.x or n.y > limite.y or vistos.has(n):
 				continue
-			var centro := (Vector2(n) + Vector2(0.5, 0.5)) * CELULA
-			if bool(main.call("_is_point_blocked", centro)):
+			if _bloqueado(_centro(n)):
 				continue
-			vistos[n] = true
+			vistos[n] = c
 			fila.append(n)
 	return vistos
 
 
-func _andar_ate(map_id: String, alvo: Vector2, eh_portal: bool) -> Dictionary:
+func _centro(c: Vector2i) -> Vector2:
+	return (Vector2(c) + Vector2(0.5, 0.5)) * CELULA
+
+
+func _bloqueado(pos: Vector2) -> bool:
+	return bool(main.call("_is_point_blocked", pos))
+
+
+const AMOSTRA_PX := 16.0
+
+
+# reta livre se nenhuma amostra a cada 16 px (e o ponto final) esta bloqueada
+func _reta_livre(a: Vector2, b: Vector2) -> bool:
+	var n := int(ceil(a.distance_to(b) / AMOSTRA_PX))
+	for k in range(1, n + 1):
+		if _bloqueado(a.lerp(b, float(k) / n)):
+			return false
+	return true
+
+
+# rota (lista de pontos, comeca na origem e termina no alvo) pela grade; vazia se nao existe
+func _rota(pais: Dictionary, origem: Vector2, alvo: Vector2) -> Array:
+	var ca := _celula(alvo)
+	var fim = null
+	for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		if pais.has(ca + d):
+			fim = ca + d
+			break
+	if fim == null:
+		return []
+	var celulas: Array = [fim]
+	var c: Vector2i = fim
+	while pais[c] != c:
+		c = pais[c]
+		celulas.append(c)
+	celulas.reverse()
+	var pontos: Array = [origem]
+	for k in range(1, celulas.size()):
+		pontos.append(_centro(celulas[k]))
+	pontos.append(alvo)
+	# simplifica: de cada ponto, pula para o mais distante ainda visivel em reta livre
+	var simples: Array = [pontos[0]]
+	var i := 0
+	while i < pontos.size() - 1:
+		var j := i + 1
+		while j + 1 < pontos.size() and _reta_livre(pontos[i], pontos[j + 1]):
+			j += 1
+		simples.append(pontos[j])
+		i = j
+	return simples
+
+
+# alvo sem rota: tamanho da ilha (celulas livres ligadas ao alvo) e a celula alcancavel mais proxima
+func _ilha(alvo: Vector2, pais: Dictionary, tamanho: Vector2) -> Dictionary:
+	var limite := Vector2i(int(tamanho.x / CELULA), int(tamanho.y / CELULA))
+	var inicio := _celula(alvo)
+	var vistos := {inicio: true}
+	var fila: Array = [inicio]
+	var i := 0
+	var teto := 40000
+	while i < fila.size() and fila.size() < teto:
+		var c: Vector2i = fila[i]
+		i += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if n.x < 0 or n.y < 0 or n.x > limite.x or n.y > limite.y or vistos.has(n):
+				continue
+			if _bloqueado(_centro(n)):
+				continue
+			vistos[n] = true
+			fila.append(n)
+	var melhor := Vector2.ZERO
+	var melhor_d := INF
+	for c in pais:
+		var dd := _centro(c).distance_to(alvo)
+		if dd < melhor_d:
+			melhor_d = dd
+			melhor = _centro(c)
+	var cx := []
+	for c in fila:
+		cx.append(_centro(c))
+	var caixa := Rect2(alvo, Vector2.ZERO)
+	for v in cx:
+		caixa = caixa.expand(v)
+	return {"celulas_da_ilha": fila.size(), "ilha_truncada": fila.size() >= teto, "area_px2": int(fila.size() * CELULA * CELULA),
+		"caixa_da_ilha": [int(caixa.position.x), int(caixa.position.y), int(caixa.end.x), int(caixa.end.y)],
+		"distancia_px": int(melhor_d), "mais_proxima": _xy(melhor)}
+
+
+const PASSOU_PX := 14.0  # perto assim de um ponto intermediario da rota, segue para o proximo
+
+
+func _andar_ate(map_id: String, alvo: Vector2, eh_portal: bool, rota: Array = []) -> Dictionary:
 	var tree := get_tree()
 	var t := 0.0
 	var ref_pos: Vector2 = p.global_position
 	var ref_t := 0.0
+	if rota.is_empty():
+		rota = [p.global_position, alvo]
+	var k := 1  # ponto da rota que o heroi esta buscando
+	var comp := 0.0
+	for q in range(1, rota.size()):
+		comp += (rota[q] as Vector2).distance_to(rota[q - 1])
+	# rota longa precisa de mais tempo: 2x o tempo andando na velocidade do heroi + folga
+	var vel := maxf(60.0, float(p.get("velocidade_movimento")))
+	var max_s := maxf(ALVO_MAX_S, comp / vel * 2.0 + 10.0)
 	var r := {"tempo_s": 0.0, "chegou": false, "travado_em": null, "distancia_inicial_px": int(p.global_position.distance_to(alvo))}
 	while true:
-		await tree.process_frame
-		t += get_process_delta_time()
+		# conta tempo de FISICA: com a maquina lenta o Godot corta passos de fisica por frame e o
+		# tempo de processo correria sem o heroi andar (travamento falso)
+		await tree.physics_frame
+		t += get_physics_process_delta_time()
 		if not is_instance_valid(p):
 			r["motivo"] = "heroi sumiu"
 			break
@@ -306,23 +416,35 @@ func _andar_ate(map_id: String, alvo: Vector2, eh_portal: bool) -> Dictionary:
 			if not eh_portal:
 				r["obs"] = "entrou num portal no caminho"
 			break
-		var falta := alvo - p.global_position
-		if falta.length() <= (40.0 if eh_portal else CHEGOU_PX):
+		if (alvo - p.global_position).length() <= (40.0 if eh_portal else CHEGOU_PX):
 			r["chegou"] = true
 			break
+		# chegou perto do ponto intermediario: proximo trecho (o relogio de "parado" recomeca)
+		while k < rota.size() - 1 and p.global_position.distance_to(rota[k]) <= PASSOU_PX:
+			k += 1
+			ref_pos = p.global_position
+			ref_t = t
+		var falta: Vector2 = (rota[k] as Vector2) - p.global_position
 		p.set("touch_input", falta.normalized())
 		if t - ref_t >= TRAVADO_S:
 			if p.global_position.distance_to(ref_pos) < TRAVADO_PX:
 				r["travado_em"] = _xy(p.global_position)
+				r["trecho"] = k
+				r["indo_para"] = _xy(rota[k])
 				# o que segura o heroi: "mapa" = _is_point_blocked ve parede/agua logo a frente;
 				# "colisao_fisica" = o mapa diz livre, mas algo (corpo fisico) nao deixa passar
 				var frente: Vector2 = p.global_position + falta.normalized() * 20.0
 				r["bloqueio"] = "mapa" if bool(main.call("_is_point_blocked", frente)) else "colisao_fisica"
+				var cb := p as CharacterBody2D
+				if cb != null and cb.get_slide_collision_count() > 0:
+					var col: Object = cb.get_slide_collision(cb.get_slide_collision_count() - 1).get_collider()
+					if col is Node:
+						r["colidiu_com"] = "%s (%s)" % [str((col as Node).get_path()), (col as Node).get_class()]
 				break
 			ref_pos = p.global_position
 			ref_t = t
-		if t > ALVO_MAX_S:
-			r["motivo"] = "demorou mais de %d s" % int(ALVO_MAX_S)
+		if t > max_s:
+			r["motivo"] = "demorou mais de %d s (trecho %d/%d)" % [int(max_s), k, rota.size() - 1]
 			break
 		if _sem_tempo():
 			r["motivo"] = "tempo global acabou"

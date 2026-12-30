@@ -294,12 +294,29 @@ def martelo(vol):
 
 
 def insetos(vol):
+    """2-3 grilos (4300-5200 Hz, FM leve) cantando em pulsos com ataque/queda de 15-30 ms e intervalos
+    sorteados. Antes (ate o ciclo 2): seno fixo de 4600 Hz cortado por gate quadrado a 30 Hz (picotado).
+    rng proprio: nao muda o sorteio das outras camadas do mapa"""
+    r = np.random.default_rng(4600)
     tr = np.zeros((2, N))
-    gate = (np.sin(2 * np.pi * 30 * T) > 0.2).astype(float) * (np.sin(2 * np.pi * (DUR / 1.6) * T / DUR) > 0.3)
-    car = np.sin(2 * np.pi * 4600 * T)
-    tr[0] = car * gate
-    tr[1] = np.roll(car * gate, int(0.31 * SR)) * 0.7
-    return vol * tr * 0.4 * lfo(5, 0.2, 0.7)
+    for g in range(int(r.integers(2, 4))):
+        f = r.uniform(4300, 5200)
+        pan = r.uniform(-0.8, 0.8)
+        ganho = r.uniform(0.6, 1.0)
+        t0 = r.uniform(0, 1.0)
+        while t0 < DUR:
+            for _ in range(int(r.integers(2, 5))):  # um "cri-cri": 2 a 4 pulsos
+                at, qd = r.uniform(0.015, 0.03), r.uniform(0.015, 0.03)
+                d = at + r.uniform(0.01, 0.03) + qd
+                t = np.arange(int(d * SR)) / SR
+                e = np.minimum(np.minimum(t / at, 1), np.minimum((d - t) / qd, 1))
+                e = np.sin(0.5 * np.pi * np.clip(e, 0, 1)) ** 2  # rampas em seno^2: sem quina
+                fm = f * (1 + 0.006 * np.sin(2 * np.pi * r.uniform(18, 30) * t + r.uniform(0, 6)) + r.uniform(-0.004, 0.004))
+                ph = 2 * np.pi * np.cumsum(fm) / SR + r.uniform(0, 6)
+                place(tr, (np.sin(ph) + 0.12 * np.sin(2 * ph)) * e, t0, pan, ganho * r.uniform(0.7, 1.0))
+                t0 += d + r.uniform(0.025, 0.06)
+            t0 += r.uniform(0.25, 1.4)  # pausa entre cantos
+    return vol * tr * 0.6 * lfo(5, 0.2, 0.7)
 
 
 def folhas(vol):
