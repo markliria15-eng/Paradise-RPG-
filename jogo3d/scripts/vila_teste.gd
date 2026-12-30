@@ -8,11 +8,18 @@ const SHADER_GRAMA := preload("res://jogo3d/shaders/grama_vento.gdshader")
 const SHADER_FOLHAS := preload("res://jogo3d/shaders/folhas_vento.gdshader")
 const SHADER_PEDRA := preload("res://jogo3d/shaders/pedra_praca.gdshader")
 const SHADER_CHAO := preload("res://jogo3d/shaders/chao_grama.gdshader")
+const SHADER_AGUA := preload("res://jogo3d/shaders/agua_rio.gdshader")
 
 const TAMANHO_MUNDO := 70.0   ## metros (quadrado centrado na praca)
 const BLOCO := 10.0           ## grama dividida em blocos para a camera descartar o que nao ve
 const TUFOS_POR_M2 := 5.0
 const RAIO_PRACA := 5.6
+## Rio: corre de oeste a leste ao norte da praca, com uma curva suave
+const RIO_Z := -10.0
+const RIO_CURVA := 1.4
+const RIO_MEIA_LARGURA := 2.2
+const PONTE_X := 2.0
+const PONTE_MEIA_LARGURA := 1.1
 
 var mat_grama: ShaderMaterial
 var mats_folhas: Array = []
@@ -38,15 +45,17 @@ func _ready() -> void:
 	_criar_poste(Vector3(-4.8, 0, -2.6))
 	_criar_banco(Vector3(0, 0, -4.4), 0.0)
 	_criar_banco(Vector3(-4.3, 0, 1.8), 75.0)
+	_criar_rio()
+	_criar_ponte()
 	_criar_arvores()
 	_criar_pedras()
 	_criar_grama()
 	_criar_hud()
 	if heroi and "rota_demo" in heroi:
 		heroi.rota_demo = PackedVector3Array([
-			Vector3(0, 0, 3.5), Vector3(3.5, 0, 0), Vector3(7, 0, -5), Vector3(11, 0, -9),
-			Vector3(6, 0, -13), Vector3(-1, 0, -12), Vector3(-6.5, 0, -7), Vector3(-7, 0, 2),
-			Vector3(-4, 0, 8), Vector3(0, 0, 9),
+			Vector3(0, 0, 3.5), Vector3(4, 0, -3), Vector3(PONTE_X, 0, -5.4), Vector3(PONTE_X, 0, -12.6),
+			Vector3(6, 0, -15), Vector3(-1, 0, -15.5), Vector3(PONTE_X, 0, -12.6), Vector3(PONTE_X, 0, -5.4),
+			Vector3(-6, 0, -4), Vector3(-7, 0, 2), Vector3(-4, 0, 8), Vector3(0, 0, 9),
 		])
 
 
@@ -274,6 +283,168 @@ func _criar_banco(pos: Vector3, giro: float) -> void:
 	add_child(banco)
 
 
+# ---------------------------------------------------------------- rio e ponte
+
+func rio_centro(x: float) -> float:
+	return RIO_Z + RIO_CURVA * sin(x * 0.13 + 0.6)
+
+
+func _faixa_rio(meia: float, y: float, divisoes_largura: int) -> ArrayMesh:
+	## faixa que acompanha a curva do rio; UV.x = metros ao longo, UV.y = 0..1 de margem a margem
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var x0 := -TAMANHO_MUNDO * 0.5 - 20.0
+	var x1 := TAMANHO_MUNDO * 0.5 + 20.0
+	var passo := 1.0
+	var linhas: Array = []
+	var x := x0
+	while x <= x1 + 0.001:
+		var cz := rio_centro(x)
+		var dz := RIO_CURVA * 0.13 * cos(x * 0.13 + 0.6)
+		var lado := Vector2(-dz, 1.0).normalized() # perpendicular a curva
+		var linha: Array = []
+		for j in divisoes_largura + 1:
+			var v := float(j) / divisoes_largura
+			var o := lado * (v * 2.0 - 1.0) * meia
+			linha.append([Vector3(x + o.x, y, cz + o.y), Vector2(x - x0, v)])
+		linhas.append(linha)
+		x += passo
+	for i in linhas.size() - 1:
+		for j in divisoes_largura:
+			var a: Array = linhas[i][j]
+			var b: Array = linhas[i][j + 1]
+			var c: Array = linhas[i + 1][j]
+			var d: Array = linhas[i + 1][j + 1]
+			for v in [a, c, b, b, c, d]:
+				st.set_normal(Vector3.UP)
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
+	return st.commit()
+
+
+func _criar_rio() -> void:
+	# margem de terra molhada (aparece entre a grama e a agua)
+	var margem := MeshInstance3D.new()
+	margem.name = "MargemRio"
+	margem.mesh = _faixa_rio(RIO_MEIA_LARGURA + 0.7, 0.004, 1)
+	margem.material_override = _mat(Color("#4a4430"), 1.0)
+	margem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(margem)
+	var agua := MeshInstance3D.new()
+	agua.name = "Rio"
+	agua.mesh = _faixa_rio(RIO_MEIA_LARGURA, 0.045, 6) # ondas de 0,028: nunca descem ate a margem
+	var m := ShaderMaterial.new()
+	m.shader = SHADER_AGUA
+	agua.material_override = m
+	agua.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(agua)
+	# pedras na beira (um MultiMesh)
+	var sm := SphereMesh.new()
+	sm.radius = 0.3
+	sm.height = 0.36
+	sm.radial_segments = 7
+	sm.rings = 3
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = sm
+	var pontos: Array = []
+	var x := -TAMANHO_MUNDO * 0.5
+	while x < TAMANHO_MUNDO * 0.5:
+		x += _rng.randf_range(0.7, 2.2)
+		if absf(x - PONTE_X) < PONTE_MEIA_LARGURA + 0.6:
+			continue
+		var lado := 1.0 if _rng.randf() < 0.5 else -1.0
+		var z := rio_centro(x) + lado * (RIO_MEIA_LARGURA + _rng.randf_range(0.0, 0.45))
+		var e := _rng.randf_range(0.5, 1.4)
+		pontos.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(e, e * 0.7, e)), Vector3(x, 0.03, z)))
+	mm.instance_count = pontos.size()
+	var cores := [Color("#685858"), Color("#786868"), Color("#585848")]
+	for i in pontos.size():
+		mm.set_instance_transform(i, pontos[i])
+		mm.set_instance_color(i, cores[i % 3])
+	var pedras := MultiMeshInstance3D.new()
+	pedras.name = "PedrasMargem"
+	pedras.multimesh = mm
+	var mp := StandardMaterial3D.new()
+	mp.vertex_color_use_as_albedo = true
+	mp.roughness = 0.9
+	pedras.material_override = mp
+	add_child(pedras)
+	# paredes invisiveis nas duas margens (o heroi ainda nao nada), com vao na ponte
+	var paredes := StaticBody3D.new()
+	paredes.name = "BordaRio"
+	x = -TAMANHO_MUNDO * 0.5 - 20.0
+	while x < TAMANHO_MUNDO * 0.5 + 20.0:
+		var xm := x + 1.0
+		if absf(xm - PONTE_X) > PONTE_MEIA_LARGURA + 0.9:
+			for lado in [-1.0, 1.0]:
+				var col := CollisionShape3D.new()
+				var bs := BoxShape3D.new()
+				bs.size = Vector3(2.1, 2.0, 0.4)
+				col.shape = bs
+				var ang := atan(RIO_CURVA * 0.13 * cos(xm * 0.13 + 0.6))
+				col.position = Vector3(xm, 1.0, rio_centro(xm) + lado * (RIO_MEIA_LARGURA - 0.1))
+				col.rotation.y = -ang
+				paredes.add_child(col)
+		x += 2.0
+	add_child(paredes)
+
+
+func _criar_ponte() -> void:
+	var cz := rio_centro(PONTE_X)
+	var comprimento := RIO_MEIA_LARGURA * 2.0 + 1.6
+	var ponte := StaticBody3D.new()
+	ponte.name = "Ponte"
+	ponte.position = Vector3(PONTE_X, 0, cz)
+	# tabuas (MultiMesh): cada uma com cor e altura um pouco diferente
+	var bm := BoxMesh.new()
+	bm.size = Vector3(PONTE_MEIA_LARGURA * 2.0, 0.07, 0.26)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = bm
+	var n := int(comprimento / 0.3)
+	mm.instance_count = n
+	for i in n:
+		var z := -comprimento * 0.5 + 0.15 + i * 0.3
+		var t := Transform3D(Basis(Vector3.UP, _rng.randf_range(-0.03, 0.03)), Vector3(_rng.randf_range(-0.04, 0.04), 0.1 + _rng.randf_range(0.0, 0.015), z))
+		mm.set_instance_transform(i, t)
+		mm.set_instance_color(i, Color("#987848") if i % 3 else Color("#886838"))
+	var tabuas := MultiMeshInstance3D.new()
+	tabuas.multimesh = mm
+	var mt := StandardMaterial3D.new()
+	mt.vertex_color_use_as_albedo = true
+	mt.roughness = 0.85
+	tabuas.material_override = mt
+	ponte.add_child(tabuas)
+	var madeira := _mat(Color("#6a4a28"))
+	for lado in [-1.0, 1.0]:
+		var corrimao := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(0.08, 0.08, comprimento)
+		corrimao.mesh = cm
+		corrimao.position = Vector3(lado * (PONTE_MEIA_LARGURA - 0.05), 0.85, 0)
+		corrimao.material_override = madeira
+		ponte.add_child(corrimao)
+		var postes := 5
+		for i in postes:
+			var poste := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.12, 0.9, 0.12)
+			poste.mesh = pm
+			poste.position = Vector3(lado * (PONTE_MEIA_LARGURA - 0.05), 0.45, -comprimento * 0.5 + 0.2 + i * (comprimento - 0.4) / (postes - 1))
+			poste.material_override = madeira
+			ponte.add_child(poste)
+		var col := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(0.15, 1.2, comprimento)
+		col.shape = bs
+		col.position = Vector3(lado * (PONTE_MEIA_LARGURA + 0.05), 0.6, 0)
+		ponte.add_child(col)
+	add_child(ponte)
+
+
 # ---------------------------------------------------------------- arvores
 
 func _copa(tipo: String) -> ArrayMesh:
@@ -325,7 +496,7 @@ func _criar_arvores() -> void:
 	var lugares := [
 		[Vector3(-9, 0, -4), "redonda"], [Vector3(-12, 0, 3), "pinheiro"], [Vector3(10, 0, 2), "redonda"],
 		[Vector3(13, 0, -6), "pinheiro"], [Vector3(-3, 0, -15), "redonda"], [Vector3(4, 0, -17), "pinheiro"],
-		[Vector3(-14, 0, -12), "pinheiro"], [Vector3(15, 0, -14), "outono"], [Vector3(-7, 0, 12), "redonda"],
+		[Vector3(-15, 0, -16), "pinheiro"], [Vector3(15, 0, -14), "outono"], [Vector3(-7, 0, 12), "redonda"],
 		[Vector3(8, 0, 11), "pinheiro"], [Vector3(-18, 0, 8), "redonda"], [Vector3(19, 0, 6), "redonda"],
 		[Vector3(1, 0, -24), "redonda"], [Vector3(-10, 0, -21), "outono"], [Vector3(12, 0, -22), "redonda"],
 		[Vector3(-20, 0, -4), "pinheiro"], [Vector3(21, 0, -2), "pinheiro"], [Vector3(-16, 0, 16), "pinheiro"],
@@ -370,7 +541,7 @@ func _criar_pedras() -> void:
 	var cores := [Color("#685858"), Color("#786868"), Color("#585848")]
 	for i in 14:
 		var p := Vector3(_rng.randf_range(-25, 25), 0, _rng.randf_range(-25, 18))
-		if Vector2(p.x, p.z).length() < RAIO_PRACA + 1.5:
+		if Vector2(p.x, p.z).length() < RAIO_PRACA + 1.5 or not _livre(Vector2(p.x, p.z)):
 			continue
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -419,6 +590,8 @@ func _malha_tufo() -> ArrayMesh:
 
 
 func _livre(p: Vector2) -> bool:
+	if absf(p.y - rio_centro(p.x)) < RIO_MEIA_LARGURA + 0.3:
+		return false
 	for z in _livres:
 		if p.distance_to(z[0]) < z[1]:
 			return false

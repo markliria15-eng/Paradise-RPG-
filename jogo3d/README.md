@@ -12,12 +12,13 @@ O jogo 2D não foi tocado: a cena principal (`client/scenes/mmo_launcher.tscn` �
 | Arquivo | O que faz |
 |---|---|
 | `teste_vila.tscn` | cena: `WorldEnvironment` (céu procedural, SSAO, glow leve, tonemap AgX, névoa de distância), `DirectionalLight3D` com sombra suave, herói e câmera |
-| `scripts/vila_teste.gd` | monta em código o chão, a grama (MultiMesh em 49 blocos de 10 m), 18 árvores, a praça com poço, 2 postes com `OmniLight3D` quente, bancos, pedras, o medidor de FPS e as coordenadas X/Y no topo |
+| `scripts/vila_teste.gd` | monta em código o chão, a grama (MultiMesh em 49 blocos de 10 m), 18 árvores, a praça com poço, o rio com margem de terra, pedras e ponte de madeira (paredes invisíveis nas margens até o herói nadar), 2 postes com `OmniLight3D` quente, bancos, pedras, o medidor de FPS e as coordenadas X/Y no topo |
 | `scripts/camera_alta.gd` | `Camera3D` FOV 32°, inclinação 55°, distância 24 m, segue com suavização e olha um pouco à frente; nunca gira |
 | `scripts/heroi_3d.gd` | `CharacterBody3D`; carrega `modelos_pagos/heroi_tripo_knight.glb` se existir (escala para 1,8 m), senão usa cápsula provisória (capuz azul-petróleo, cachecol vermelho, mochila, espada) e anel dourado no chão |
 | `shaders/grama_vento.gdshader` | tufos com base presa e ponta mexendo: rajada lenta que corre pelo campo + tremor com fase por tufo; a grama abre quando o herói passa |
 | `shaders/folhas_vento.gdshader` | copas balançando (mais em cima, nada no tronco) e "abrindo" em pontilhado quando ficam entre a câmera e o herói |
 | `shaders/pedra_praca.gdshader` | calçamento em anéis de pedra (cinzas quentes da referência) |
+| `shaders/agua_rio.gdshader` | rio: fundo escuro no meio (`#082848`), mais claro na margem, correnteza descendo, brilho do sol nas ondas e espuma recortada na beirada; roda no Compatibility do celular |
 | `shaders/chao_grama.gdshader` | chão verde-oliva com manchas, embaixo da grama |
 
 ## Pasta `modelos_pagos/`
