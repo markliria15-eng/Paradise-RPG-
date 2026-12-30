@@ -1,0 +1,77 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://jogo3d/scripts/vila_teste.gd" id="1_vila"]
+[ext_resource type="Script" path="res://jogo3d/scripts/heroi_3d.gd" id="2_heroi"]
+[ext_resource type="Script" path="res://jogo3d/scripts/camera_alta.gd" id="3_camera"]
+
+[sub_resource type="ProceduralSkyMaterial" id="Ceu_1"]
+sky_top_color = Color(0.29, 0.45, 0.64, 1)
+sky_horizon_color = Color(0.66, 0.71, 0.72, 1)
+sky_curve = 0.12
+ground_bottom_color = Color(0.2, 0.22, 0.14, 1)
+ground_horizon_color = Color(0.55, 0.58, 0.5, 1)
+sun_angle_max = 20.0
+
+[sub_resource type="Sky" id="Sky_1"]
+sky_material = SubResource("Ceu_1")
+
+[sub_resource type="Environment" id="Ambiente_1"]
+background_mode = 2
+sky = SubResource("Sky_1")
+ambient_light_source = 3
+ambient_light_color = Color(0.62, 0.68, 0.74, 1)
+ambient_light_sky_contribution = 0.6
+ambient_light_energy = 0.75
+tonemap_mode = 4
+tonemap_exposure = 1.05
+tonemap_white = 6.0
+ssao_enabled = true
+ssao_radius = 1.4
+ssao_intensity = 1.6
+ssao_power = 1.4
+glow_enabled = true
+glow_intensity = 0.35
+glow_strength = 0.9
+glow_bloom = 0.04
+glow_hdr_threshold = 1.2
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.62, 0.68, 0.72, 1)
+fog_density = 0.35
+fog_depth_begin = 30.0
+fog_depth_end = 90.0
+adjustment_enabled = true
+adjustment_saturation = 1.0
+
+[sub_resource type="CameraAttributesPractical" id="Camera_attr_1"]
+
+[node name="TesteVila" type="Node3D"]
+script = ExtResource("1_vila")
+
+[node name="Ambiente" type="WorldEnvironment" parent="."]
+environment = SubResource("Ambiente_1")
+camera_attributes = SubResource("Camera_attr_1")
+
+[node name="Sol" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866, -0.3536, 0.3536, 0, 0.7071, 0.7071, -0.5, -0.6124, 0.6124, 0, 12, 0)
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 1.25
+light_angular_distance = 2.0
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+shadow_blur = 1.6
+shadow_opacity = 0.82
+directional_shadow_mode = 0
+directional_shadow_max_distance = 45.0
+
+[node name="Heroi" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 7)
+script = ExtResource("2_heroi")
+
+[node name="Camera" type="Camera3D" parent="."]
+current = true
+fov = 32.0
+far = 160.0
+script = ExtResource("3_camera")
+alvo_caminho = NodePath("../Heroi")

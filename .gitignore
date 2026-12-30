@@ -47,3 +47,6 @@ ci/android/paradise-release.keystore
 
 # roteiros locais de gravacao de video (episodios e antes/depois)
 _video/
+
+# Modelos 3D pagos (Tripo): nao versionar, o repositorio e publico
+jogo3d/modelos_pagos/

@@ -1,0 +1,219 @@
+extends CharacterBody3D
+## Heroi do prototipo 3D: anda com WASD/setas (acoes move_*) ou joystick.
+## Carrega o modelo pago do Tripo se ele estiver na pasta (ignorada no Git);
+## senao usa uma capsula provisoria com capuz azul-petroleo e cachecol vermelho.
+
+const MODELO_PAGO := "res://jogo3d/modelos_pagos/heroi_tripo_knight.glb"
+const ALTURA_HEROI := 1.8
+
+@export var velocidade: float = 4.5
+@export var aceleracao: float = 14.0
+## Rota automatica para gravar video (liga com --demo ou ao gravar com --write-movie)
+@export var rota_demo: PackedVector3Array = PackedVector3Array()
+
+var modelo: Node3D
+var usando_modelo_pago := false
+var _demo := false
+var _rota_i := 0
+var _passo := 0.0
+var _mira := 0.0
+
+
+func _ready() -> void:
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.35
+	cap.height = ALTURA_HEROI
+	col.shape = cap
+	col.position.y = ALTURA_HEROI * 0.5
+	add_child(col)
+	modelo = _carregar_modelo_pago()
+	if modelo == null:
+		modelo = _capsula_provisoria()
+	add_child(modelo)
+	add_child(_anel_dourado())
+	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	_demo = args.has("--demo") or args.has("--write-movie") or Engine.get_write_movie_path() != ""
+
+
+func _carregar_modelo_pago() -> Node3D:
+	var cena: Node3D = null
+	if ResourceLoader.exists(MODELO_PAGO):
+		var ps := load(MODELO_PAGO) as PackedScene
+		if ps:
+			cena = ps.instantiate() as Node3D
+	elif FileAccess.file_exists(ProjectSettings.globalize_path(MODELO_PAGO)):
+		var doc := GLTFDocument.new()
+		var estado := GLTFState.new()
+		if doc.append_from_file(ProjectSettings.globalize_path(MODELO_PAGO), estado) == OK:
+			cena = doc.generate_scene(estado) as Node3D
+	if cena == null:
+		print("[heroi_3d] modelo pago nao encontrado: usando capsula provisoria")
+		return null
+	# escala para ~1,8 m e pe no chao
+	var caixa := _caixa(cena)
+	var raiz := Node3D.new()
+	raiz.name = "Modelo"
+	raiz.add_child(cena)
+	if caixa.size.y > 0.001:
+		var s := ALTURA_HEROI / caixa.size.y
+		cena.scale = Vector3.ONE * s
+		cena.position = Vector3(-caixa.get_center().x * s, -caixa.position.y * s, -caixa.get_center().z * s)
+	usando_modelo_pago = true
+	print("[heroi_3d] modelo do Tripo carregado (altura original %.2f)" % caixa.size.y)
+	return raiz
+
+
+func _caixa(no: Node) -> AABB:
+	var total := AABB()
+	var primeiro := true
+	var pilha: Array = [no]
+	while not pilha.is_empty():
+		var n: Node = pilha.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var t := _transform_ate(mi, no)
+			var a := t * mi.get_aabb()
+			total = a if primeiro else total.merge(a)
+			primeiro = false
+		pilha.append_array(n.get_children())
+	return total
+
+
+func _transform_ate(n: Node3D, raiz: Node) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var atual: Node = n
+	while atual != null and atual != raiz:
+		if atual is Node3D:
+			t = (atual as Node3D).transform * t
+		atual = atual.get_parent()
+	return t
+
+
+func _material(cor: Color, rugosidade := 0.8) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = cor
+	m.roughness = rugosidade
+	return m
+
+
+func _capsula_provisoria() -> Node3D:
+	var raiz := Node3D.new()
+	raiz.name = "Modelo"
+	var corpo := MeshInstance3D.new()
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.34
+	cm.height = 1.25
+	cm.radial_segments = 16
+	cm.rings = 6
+	corpo.mesh = cm
+	corpo.position.y = 0.63
+	corpo.material_override = _material(Color("#2c5560")) # azul-petroleo
+	raiz.add_child(corpo)
+	var cabeca := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.3
+	sm.height = 0.6
+	sm.radial_segments = 16
+	sm.rings = 8
+	cabeca.mesh = sm
+	cabeca.position.y = 1.45
+	cabeca.material_override = _material(Color("#e0b090"))
+	raiz.add_child(cabeca)
+	var capuz := MeshInstance3D.new()
+	var cz := SphereMesh.new()
+	cz.radius = 0.34
+	cz.height = 0.5
+	cz.is_hemisphere = true
+	cz.radial_segments = 16
+	cz.rings = 6
+	capuz.mesh = cz
+	capuz.position = Vector3(0, 1.5, -0.04)
+	capuz.material_override = _material(Color("#244a54"))
+	raiz.add_child(capuz)
+	var cachecol := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.2
+	tm.outer_radius = 0.33
+	tm.rings = 16
+	tm.ring_segments = 8
+	cachecol.mesh = tm
+	cachecol.position.y = 1.18
+	cachecol.material_override = _material(Color("#a82820"))
+	raiz.add_child(cachecol)
+	var mochila := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.42, 0.5, 0.22)
+	mochila.mesh = bm
+	mochila.position = Vector3(0, 0.85, -0.36)
+	mochila.material_override = _material(Color("#7a5a38"))
+	raiz.add_child(mochila)
+	var espada := MeshInstance3D.new()
+	var em := BoxMesh.new()
+	em.size = Vector3(0.06, 0.9, 0.12)
+	espada.mesh = em
+	espada.position = Vector3(0.42, 0.75, 0.12)
+	espada.rotation_degrees = Vector3(25, 0, 0)
+	espada.material_override = _material(Color("#c8ccd4"), 0.35)
+	raiz.add_child(espada)
+	return raiz
+
+
+func _anel_dourado() -> MeshInstance3D:
+	var anel := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.48
+	tm.outer_radius = 0.56
+	tm.rings = 32
+	tm.ring_segments = 4
+	anel.mesh = tm
+	anel.scale = Vector3(1, 0.08, 1)
+	anel.position.y = 0.03
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color("#d8a830")
+	m.emission_enabled = true
+	m.emission = Color("#c89020")
+	m.emission_energy_multiplier = 0.6
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	anel.material_override = m
+	anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	anel.name = "AnelDourado"
+	return anel
+
+
+func _entrada() -> Vector2:
+	var v := Vector2.ZERO
+	if InputMap.has_action("move_left"):
+		v = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var j := Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+	if j.length() > 0.2:
+		v = j
+	if _demo and v == Vector2.ZERO and rota_demo.size() > 0:
+		var alvo := rota_demo[_rota_i % rota_demo.size()]
+		var d := Vector2(alvo.x - global_position.x, alvo.z - global_position.z)
+		if d.length() < 0.6:
+			_rota_i += 1
+		v = d.normalized() * (0.75 if _rota_i % 3 == 2 else 1.0)
+	return v.limit_length(1.0)
+
+
+func _physics_process(delta: float) -> void:
+	var e := _entrada()
+	var desejada := Vector3(e.x, 0.0, e.y) * velocidade
+	var h := Vector3(velocity.x, 0, velocity.z).move_toward(desejada, aceleracao * delta)
+	velocity.x = h.x
+	velocity.z = h.z
+	if not is_on_floor():
+		velocity.y -= 20.0 * delta
+	else:
+		velocity.y = -0.5
+	move_and_slide()
+	var rapidez := Vector2(velocity.x, velocity.z).length()
+	if rapidez > 0.2:
+		_mira = lerp_angle(_mira, atan2(velocity.x, velocity.z), 1.0 - exp(-12.0 * delta))
+	modelo.rotation.y = _mira
+	# balanco simples de passo enquanto nao ha animacao
+	_passo += delta * rapidez * 2.2
+	var forca := clampf(rapidez / velocidade, 0.0, 1.0)
+	modelo.position.y = abs(sin(_passo)) * 0.07 * forca
+	modelo.rotation.z = sin(_passo) * 0.05 * forca
