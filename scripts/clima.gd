@@ -33,6 +33,11 @@ var _neve: GPUParticles2D
 var _neblina: Sprite2D
 var _mat_chao: ShaderMaterial
 var _mat_topo: ShaderMaterial
+var _mat_vento: ShaderMaterial   # mesmo shader do topo, com balanco: arvores, arbustos e capim
+var _relogio_vento := 0.0
+# o que balanca no vento (nome do arquivo da textura); troncos, tocos e caidos ficam parados
+const VEGETACAO := ["tree", "arvore", "bush", "arbusto", "grass_tuft", "capim", "fern", "samambaia", "pine", "pinheiro", "palm", "palmeira", "flower", "flor"]
+const NAO_BALANCA := ["tronco", "caido", "stump", "toco", "log"]
 var _mat_neblina: ShaderMaterial
 var _main: Node
 var _ambiente: AmbienteEfeitos
@@ -65,6 +70,9 @@ func _ready() -> void:
 	_mat_chao.set_shader_parameter("ruido", _tex_ruido)
 	_mat_topo = ShaderMaterial.new()
 	_mat_topo.shader = load("res://assets/shaders/neve_topo.gdshader")
+	_mat_vento = ShaderMaterial.new()
+	_mat_vento.shader = _mat_topo.shader
+	_mat_vento.set_shader_parameter("balanco", 1.0)
 	_mat_neblina = ShaderMaterial.new()
 	_mat_neblina.shader = load("res://assets/shaders/neblina.gdshader")
 	_mat_neblina.set_shader_parameter("ruido", _tex_ruido)
@@ -154,8 +162,22 @@ func entrar_mapa(map_id: String) -> void:
 			if no is AnimatedSprite2D:
 				var a := no as AnimatedSprite2D
 				tex = a.sprite_frames.get_frame_texture(a.animation, 0) if a.sprite_frames != null else null
-			if tex != null and tex.get_height() >= 80:
+			if tex != null and _e_vegetacao(tex):
+				(no as CanvasItem).material = _mat_vento
+			elif tex != null and tex.get_height() >= 80:
 				(no as CanvasItem).material = _mat_topo
+
+func _e_vegetacao(tex: Texture2D) -> bool:
+	var arquivo := tex.resource_path.get_file().to_lower()
+	if arquivo.is_empty():
+		return false
+	for n in NAO_BALANCA:
+		if arquivo.contains(n):
+			return false
+	for v in VEGETACAO:
+		if arquivo.contains(v):
+			return true
+	return false
 
 func _e_personagem(no: Node) -> bool:
 	var p := no
@@ -225,6 +247,11 @@ func _process(delta: float) -> void:
 		neve_no_chao = maxf(0.0, neve_no_chao - delta / tempo_para_derreter)
 	_mat_chao.set_shader_parameter("cobertura", neve_no_chao)
 	_mat_topo.set_shader_parameter("cobertura", neve_no_chao)
+	_mat_vento.set_shader_parameter("cobertura", neve_no_chao)
+	# vento nas folhas: em mapa fechado nao venta; a rajada acelera com o vento forte
+	_relogio_vento += delta * (0.6 + vento_forca)
+	_mat_vento.set_shader_parameter("vento", vento())
+	_mat_vento.set_shader_parameter("tempo_rajada", _relogio_vento)
 	# relampagos na tempestade
 	var relampago_antes := _relampago
 	_relampago = maxf(0.0, _relampago - delta * 3.5)

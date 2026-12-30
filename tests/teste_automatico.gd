@@ -721,6 +721,13 @@ func _testar_cinco_tecnicas(player: Node2D) -> void:
 	var livres_n: int = (world.get_meta("_hf_pool_numeros") as Array).size() if world.has_meta("_hf_pool_numeros") else 0
 	var livres_f: int = (world.get_meta("_hf_pool_faiscas") as Array).size() if world.has_meta("_hf_pool_faiscas") else 0
 	_checar(livres_n >= 1 and livres_f >= 1, "pool: numeros (%d) e faiscas (%d) voltam para reuso" % [livres_n, livres_f])
+	# vento nas folhas: arvores e arbustos com o material que balanca (troncos/tocos nao)
+	var balancando := 0
+	for no in world.find_children("*", "CanvasItem", true, false):
+		var m := (no as CanvasItem).material as ShaderMaterial
+		if m != null and m.get_shader_parameter("balanco") != null and float(m.get_shader_parameter("balanco")) > 0.0:
+			balancando += 1
+	_checar(balancando >= 50, "vento nas folhas: %d plantas balancando" % balancando)
 
 
 func _testar_sistemico(player: Node2D) -> void:

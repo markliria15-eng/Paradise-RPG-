@@ -53,6 +53,12 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [som] Vozes viraram ruído soprado e quase somem sob os golpes: dar altura (pitch) aos roncos sem voltar a bipe, subir ~1,5 dB; emenda seca da dor em ~0,23 s; camada de insetos de 4600 Hz picotada no `forest_boars` (envelope suave e aleatório); a cidade ficou ~4 dB mais baixa na gravação, conferir `AMBIENT_GAIN`/mixagem; regerar `impacto_forte.wav` (estouro de int16) com `python3 tools/audio/gerar_efeitos.py impacto_forte`.
 - [som] Gravações reais CC0 seriam o salto maior, mas a rede desta sessão só alcança GitHub/npm/pip.
 
+## Feito em 2026-12-30: guia "7 passos floresta" (PDF do @ofabiodomiciano)
+
+- [gráfico] **Vento nas folhas** (passo 5): `neve_topo.gdshader` ganhou `balanco`/`vento`/`tempo_rajada`; o `clima.gd` dá o material `_mat_vento` só para vegetação (nome do arquivo com tree/bush/grass_tuft/flower etc., sem tronco/toco/caído). Base presa, copa vai mais; rajada lenta + balanço menor; cada planta numa fase; meio pixel de tremor na copa. Com vento normal ~1,5 px; forte ~5 px. Mapa fechado não venta. 1.320 plantas balançando na floresta. **feito**
+- [cor] **Revelação de filme** (passo 7): prévia antes/depois enviada ao dono (curva com ombro, contraste +10%, sombras levemente frias, bloom leve, cantos escuros, grão fino, saturação mantida: 0,313 → 0,309). **Esperando aprovação; não está no jogo.**
+- Passo 4 (névoa em camadas) e passo 6 (lente: profundidade de campo e câmera na mão) ficam no backlog; profundidade de campo em visão de cima tende a parecer maquete, testar com cuidado.
+
 ## Pesquisa do dono (reels de 2026-12-29), ver `referencia_reel.md`
 
 Próximos itens que saíram dela, em ordem (todos com antes/depois para o dono):

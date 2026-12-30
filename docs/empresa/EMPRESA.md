@@ -84,6 +84,7 @@ Ninguém trabalha "de preguiça". Toda entrega volta com antes e depois (quadros
 7. **Gravar o depois e julgar**
    - Os 3 jurados recebem os quadros e o vídeo de antes e de depois.
    - Cada um dá a nota da área e uma nota de 0 a 10 para cada entrega da sua área.
+   - **Revisão de diretor de fotografia** (guia dos 7 passos da floresta, 2026-12-30): capturar 6 instantes diferentes, listar os 3 problemas que mais denunciam que é jogo feito no computador, do mais grave ao mais leve. O primeiro vira a tarefa nº 1 do próximo ciclo; corrigir **só ele** e mostrar antes e depois.
 8. **Trocar quem fez mal feito**
    - Se uma entrega teve nota menor que 6, ou baixou a nota da área, ou quebrou teste: desfazer a entrega e chamar um agente **novo** para a mesma tarefa, com a crítica do jurado (no máximo 1 nova tentativa por ciclo).
    - Se falhar de novo, a tarefa volta ao backlog marcada "difícil".
