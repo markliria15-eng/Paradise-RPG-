@@ -89,6 +89,8 @@ const DEATH_HOLD_TIME := 0.6
 # (javalis refeitos em 2026-11-22 por tools/mob_sprites/importar_refeitos.py: lista vazia)
 const DEATH_ANIM_BLOCKLIST: Array[String] = []
 static var _side_only_cache := {}
+static var _morte_quadro := -1      # quadro da ultima morte (defasagem de mortes multiplas)
+static var _morte_atraso_acum := 0.0
 # Pasta em assets/sprites/mobs/ de cada mob a refazer (ver docs/PROMPT_SPRITES_MOBS.md).
 const PACKED_MOB_ASSETS := {
 	"Aranha Venenosa": "aranha_venenosa",
@@ -302,13 +304,14 @@ func _physics_process(delta: float) -> void:
 		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, 2600.0 * delta)
 		velocity = Vector2.ZERO
 		_update_visual_animation(delta)
-		z_index = clampi(int(global_position.y), -1024, 1024)
+		z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 		return
 	knockback_velocity = Vector2.ZERO
 	if stun_timer > 0:
 		stun_timer -= delta
 		velocity = Vector2.ZERO
 		_update_visual_animation(delta)
+		z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 		return
 	if burn_timer > 0:
 		burn_timer -= delta
@@ -321,6 +324,7 @@ func _physics_process(delta: float) -> void:
 		_cancel_charge()
 		velocity = Vector2.ZERO
 		_update_visual_animation(delta)
+		z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 		return
 	# sistemico: em chamas e com agua perto, corre para a agua (chefe nao foge)
 	var fuga := Vector2.INF if boss else Sistemico.destino_de_fuga(self)
@@ -333,16 +337,16 @@ func _physics_process(delta: float) -> void:
 			global_position = antes_fuga
 			velocity = Vector2.ZERO
 		_update_visual_animation(delta)
-		z_index = clampi(int(global_position.y), -1024, 1024)
+		z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 		return
 	if investida_curta and (not charge_state.is_empty() or (_papel == "atacar" and _tem_ficha() and _golpe_timer <= 0.0)):
 		if _update_charge(delta):
-			z_index = clampi(int(global_position.y), -1024, 1024)
+			z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 			return
 	if boss and _update_boss(delta):
 		if visual_attack_timer > 0.0:
 			_update_visual_animation(delta)
-		z_index = clampi(int(global_position.y), -1024, 1024)
+		z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 		return
 	var distance := global_position.distance_to(target.global_position)
 	# nome so no alvo/chefe; barra no alvo, no chefe ou logo depois de apanhar (antes: todos, todo quadro,
@@ -399,7 +403,7 @@ func _physics_process(delta: float) -> void:
 		_prepare_special_visual()
 		visual_attack_timer = max(_golpe_timer + 0.12, float(_attack_frames().size()) * ATTACK_FRAME_TIME)
 	_update_visual_animation(delta)
-	z_index = clampi(int(global_position.y), -1024, 1024)
+	z_index = clampi(int(global_position.y + 20.0), -1024, 1024)
 	# o heroi nunca some atras de um monstro na frente dele
 	if sprite != null:
 		var d := global_position - target.global_position
@@ -993,7 +997,20 @@ func _spawn_death_animation(world: Node, frames: Array, dir: Vector2 = Vector2.Z
 	root.add_child(corpse)
 	world.add_child(root)
 	root.global_position = global_position
+	# varias mortes no mesmo quadro (golpe em area): cada corpo seguinte comeca 40-70 ms depois,
+	# para nao cairem todos juntos num bolo (so com peso; na qualidade Baixa caem juntos)
+	var atraso := 0.0
+	if com_peso:
+		var quadro := Engine.get_process_frames()
+		if quadro == _morte_quadro:
+			_morte_atraso_acum += randf_range(0.04, 0.07)
+		else:
+			_morte_quadro = quadro
+			_morte_atraso_acum = 0.0
+		atraso = _morte_atraso_acum
 	var tween := corpse.create_tween()
+	if atraso > 0.0:
+		tween.tween_interval(atraso)
 	for frame in frames.slice(1):
 		tween.tween_interval(DEATH_FRAME_TIME)
 		tween.tween_callback(corpse.set.bind("texture", frame))
@@ -1005,14 +1022,18 @@ func _spawn_death_animation(world: Node, frames: Array, dir: Vector2 = Vector2.Z
 	if dir == Vector2.ZERO:
 		dir = Vector2.LEFT if corpse.flip_h else Vector2.RIGHT
 	var inicio := root.global_position
-	var desliza := dir * randf_range(22.0, 30.0) * Vector2(1.0, 0.72)
+	var desliza := dir * randf_range(14.0, 40.0) * Vector2(1.0, 0.72)  # empurrao variado (ate ~40 px)
 	root.set_meta("morte_inicio", inicio)
 	var base_s := visual_base_scale
 	var base_p := visual_base_position
 	var pes := 20.0  # chao do inimigo (ver _fit_sprite_to_enemy)
 	var queda := root.create_tween()
+	if atraso > 0.0:
+		queda.tween_interval(atraso)
 	queda.tween_property(root, "global_position", inicio + desliza, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	var corpo := corpse.create_tween()
+	if atraso > 0.0:
+		corpo.tween_interval(atraso)
 	corpo.tween_property(corpse, "position:y", base_p.y - 8.0, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	corpo.tween_property(corpse, "position:y", base_p.y, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	corpo.tween_callback(func() -> void:
@@ -1037,15 +1058,52 @@ func _spawn_death_animation(world: Node, frames: Array, dir: Vector2 = Vector2.Z
 func _ensure_shadow() -> void:
 	if shadow_sprite != null:
 		return
-	var texture := load("res://assets/sprites/decor_shadow_soft.png") as Texture2D
+	var texture := textura_sombra()
 	if texture == null:
 		return
 	shadow_sprite = Sprite2D.new()
 	shadow_sprite.texture = texture
-	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	shadow_sprite.modulate = Color(1, 1, 1, 0.70)
-	shadow_sprite.z_index = -1
+	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	shadow_sprite.z_as_relative = false
+	shadow_sprite.z_index = SOMBRA_Z
 	add_child(shadow_sprite)
+	# nome e barra de vida acima de todas as unidades (z dos corpos vai ate 1024)
+	if label != null:
+		label.z_as_relative = false
+		label.z_index = PLACA_Z
+	if health_bar != null:
+		health_bar.z_as_relative = false
+		health_bar.z_index = PLACA_Z
+
+# Sombra de contato (heroi e monstros): elipse fria-escura, nucleo ~0,8 de alfa e borda suave.
+# Fica no z absoluto SOMBRA_Z: acima do chao (agua -101/-102, pedacos do mapa -100, chao do
+# Sistemico e props de chao -99) e abaixo de qualquer unidade, assim a sombra de quem esta
+# mais abaixo nao pinta o corpo de quem esta acima. Qualidade Baixa: degrade simples sem nucleo.
+const SOMBRA_Z := -98
+const PLACA_Z := 1060
+static var _sombra_cache := {}
+
+static func textura_sombra() -> Texture2D:
+	var baixa := Atmosfera.qualidade == Atmosfera.Qualidade.BAIXA
+	if _sombra_cache.has(baixa):
+		return _sombra_cache[baixa]
+	var cor := Color(0.05, 0.06, 0.10)
+	var g := Gradient.new()
+	if baixa:
+		g.offsets = PackedFloat32Array([0.0, 1.0])
+		g.colors = PackedColorArray([Color(cor, 0.6), Color(cor, 0.0)])
+	else:
+		g.offsets = PackedFloat32Array([0.0, 0.38, 0.72, 1.0])
+		g.colors = PackedColorArray([Color(cor, 0.82), Color(cor, 0.76), Color(cor, 0.34), Color(cor, 0.0)])
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.width = 96
+	t.height = 42
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	_sombra_cache[baixa] = t
+	return t
 
 func set_targeted(value: bool) -> void:
 	is_targeted = value

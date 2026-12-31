@@ -586,7 +586,7 @@ func _spawn_or_update_remote(data: Dictionary) -> void:
 		created = true
 	var previous_position := remote.global_position
 	remote.global_position = Vector2(float(data.get("pos", {}).get("x", 0.0)), float(data.get("pos", {}).get("y", 0.0)))
-	remote.z_index = clampi(int(remote.global_position.y), -1024, 1024)
+	remote.z_index = clampi(int(remote.global_position.y + 20.0), -1024, 1024)
 	var remote_map := str(data.get("map", current_map))
 	remote.set_meta("map", remote_map)
 	remote.set_meta("class_name", str(data.get("className", "Guerreiro")))
@@ -1640,7 +1640,7 @@ func _spawn_enemy_from_spawn(spawn: Dictionary, spawn_index: int = 0, spawn_tota
 	enemy.obstacle_checker = Callable(self, "_is_point_blocked")
 	enemy.summon_callback = Callable(self, "_spawn_boss_minion")
 	enemy.global_position = _random_enemy_spawn_position(spawn, spawn_index, spawn_total, occupied_spawn_positions)
-	enemy.z_index = clampi(int(enemy.global_position.y), -1024, 1024)
+	enemy.z_index = clampi(int(enemy.global_position.y + 20.0), -1024, 1024)
 	occupied_spawn_positions.append(enemy.global_position)
 	enemy.set_meta("spawn_data", spawn.duplicate(true))
 	enemy.set_meta("spawn_map", current_map)
@@ -1659,7 +1659,7 @@ func _spawn_boss_minion(enemy_name: String, pos: Vector2) -> Variant:
 	enemy.safe_zone_checker = Callable(self, "_is_point_in_safe_zone")
 	enemy.obstacle_checker = Callable(self, "_is_point_blocked")
 	enemy.global_position = pos
-	enemy.z_index = clampi(int(pos.y), -1024, 1024)
+	enemy.z_index = clampi(int(pos.y + 20.0), -1024, 1024)
 	enemy.set_meta("spawn_map", current_map)
 	enemy.killed.connect(_enemy_killed)
 	return enemy

@@ -12,9 +12,14 @@ class_name HitFeedback
 const FLASH_SHADER := preload("res://assets/shaders/hit_flash.gdshader")
 
 # Ajustes (um lugar so para afinar o "peso" dos golpes)
-static var hitstop_min := 0.06
-static var hitstop_max := 0.10
+static var hitstop_min := 0.05
+static var hitstop_max := 0.065  # golpe que nao mata fica abaixo da pausa de abate
 static var hitstop_time_scale := 0.05
+static var hitstop_abate := 0.07  # golpe que mata: 50..80 ms (jurado de video: antes chegava a 100 ms)
+static var tremida_abate := 9.0
+static var clarao_alfa := 0.3     # clarao branco de 1 quadro no abate (<= 0,35; desliga na qualidade Baixa)
+static var numero_juntar_ms := 150  # golpes no mesmo alvo dentro disso somam no mesmo numero
+static var numero_duracao := 0.6
 static var tremida_min := 4.0   # rodada 1 dos jurados: antes 1,5..8 lia como tremedeira, nao impacto
 static var tremida_max := 14.0
 static var flash_duracao := 0.12
@@ -24,6 +29,10 @@ static var ativo := true
 static var _hitstop_token := 0
 static var _numeros_seguidos := 0
 static var _ultimo_numero_ms := 0
+static var _numeros_ativos: Array = []  # [{label, origem, valor, sinal, sufixo, grande, ultimo_ms, inicio_ms}]
+static var _abate_quadro := -1
+# sorteio proprio dos efeitos visuais: tremida/estrela nao gastam o randf() global da jogabilidade (IA, drops)
+static var _rng := RandomNumberGenerator.new()
 static var _shake_tween: Tween
 static var _mat_particulas: ParticleProcessMaterial
 static var _tex_particula: Texture2D
@@ -43,12 +52,64 @@ static func golpe(world: Node, camera: Camera2D, alvo: Node2D, de_onde: Vector2,
 	if sprite != null:
 		piscar(sprite, 1.0)
 	particulas(world, alvo.global_position + Vector2(0, -16), de_onde, forca, cor)
-	GolpeFx.estrela(world, alvo.global_position + Vector2(randf_range(-6, 6), -24), cor, lerpf(22.0, 46.0, forca) * (0.7 if area else 1.0))
+	GolpeFx.estrela(world, alvo.global_position + Vector2(_rng.randf_range(-6, 6), -24), cor, lerpf(22.0, 46.0, forca) * (0.7 if area else 1.0))
 	var dir := de_onde.direction_to(alvo.global_position) if de_onde.distance_to(alvo.global_position) > 1.0 else Vector2.ZERO
 	if area:
-		return  # no golpe em area a pausa e a tremida saem uma vez so (main_companheiros._player_area_attack)
+		return  # no golpe em area a pausa e a tremida saem uma vez so (main_companheiros._player_area_attack / abate)
+	if forca >= 0.99:
+		abate(world, camera, dir)  # golpe que mata: pausa curta + tremida curta + clarao de 1 quadro
+		return
 	hitstop(world, lerpf(hitstop_min, hitstop_max, forca))
-	tremer(camera, lerpf(tremida_min, tremida_max, forca), lerpf(0.10, 0.26, forca), dir)
+	tremer(camera, lerpf(tremida_min, tremida_max, forca), lerpf(0.10, 0.22, forca), dir)
+
+
+## Golpe que mata: uma pausa so por quadro (na area, varios mortos juntos nao somam pausas),
+## tremida curta e clarao branco de 1 quadro.
+static func abate(world: Node, camera: Camera2D, dir := Vector2.ZERO) -> void:
+	if not ativo or world == null or not world.is_inside_tree():
+		return
+	var quadro := Engine.get_process_frames()
+	if quadro == _abate_quadro:
+		return
+	_abate_quadro = quadro
+	hitstop(world, hitstop_abate)
+	tremer(camera, tremida_abate, 0.14, dir)
+	clarao(world)
+
+
+## Clarao branco suave (ColorRect numa CanvasLayer) que fica na tela exatamente 1 quadro desenhado.
+static func clarao(world: Node) -> void:
+	if not ativo or world == null or not world.is_inside_tree():
+		return
+	if _qualidade_baixa():
+		return
+	var camada: CanvasLayer = world.get_meta("_hf_clarao") if world.has_meta("_hf_clarao") else null
+	if camada == null or not is_instance_valid(camada):
+		camada = CanvasLayer.new()
+		camada.layer = 90
+		var rect := ColorRect.new()
+		rect.name = "Clarao"
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		camada.add_child(rect)
+		world.add_child(camada)
+		world.set_meta("_hf_clarao", camada)
+	var r := camada.get_node("Clarao") as ColorRect
+	r.color = Color(1, 1, 1, minf(clarao_alfa, 0.35))
+	camada.visible = true
+	if camada.get_meta("_hf_esperando", false):
+		return
+	camada.set_meta("_hf_esperando", true)
+	# frame_post_draw: o quadro em que o clarao acendeu ja foi desenhado -> apaga (fica 1 quadro so)
+	RenderingServer.frame_post_draw.connect(func() -> void:
+		if is_instance_valid(camada):
+			camada.visible = false
+			camada.set_meta("_hf_esperando", false)
+	, CONNECT_ONE_SHOT)
+
+
+static func _qualidade_baixa() -> bool:
+	return Atmosfera.qualidade == Atmosfera.Qualidade.BAIXA
 
 
 static func levar_golpe(camera: Camera2D, alvo: Node2D, forca: float = 0.4) -> void:
@@ -124,7 +185,7 @@ static func tremer(camera: Camera2D, intensidade: float, duracao: float, dir := 
 	_shake_tween.tween_method(func(t: float) -> void:
 		if is_instance_valid(camera):
 			var resta := (1.0 - t) * (1.0 - t)
-			var aleatorio := Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
+			var aleatorio := Vector2(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0))
 			camera.offset = (dir * (1.0 if dir != Vector2.ZERO else 0.0) + aleatorio * (0.35 if dir != Vector2.ZERO else 1.0)) * intensidade * resta
 	, 0.0, 1.0, duracao)
 	_shake_tween.tween_callback(func() -> void:
@@ -227,17 +288,149 @@ static func _textura_particula() -> Texture2D:
 	return _tex_particula
 
 
-## Numero de dano que salta: sobe num arco para o lado, quica e some.
+## Numero de dano: "pop" de escala (cresce e volta), sobe um pouco e some em ~0,6 s.
+## Golpes no mesmo alvo dentro de ~150 ms somam no numero que ja esta na tela (na area nao empilha "-87-84"),
+## e numeros de alvos vizinhos sao deslocados para nao ficarem um em cima do outro.
 static func numero(world: Node, pos: Vector2, texto: String, cor: Color, grande: bool = false) -> void:
 	if world == null or not world.is_inside_tree():
 		return
+	if not ativo:
+		_numero_simples(world, pos, texto, cor, grande)
+		return
+	var agora := Time.get_ticks_msec()
+	var quadro := Engine.get_process_frames()
+	_limpar_numeros_ativos()
+	var partes := _partes_do_numero(texto)
+	# 1) mesmo alvo (mesmo ponto de origem) ha pouco: soma no numero existente
+	if not partes.is_empty():
+		for n in _numeros_ativos:
+			if n["world"] != world or n["sinal"] != partes["sinal"] or n["sufixo_pet"] != partes["pet"]:
+				continue
+			if agora - int(n["ultimo_ms"]) > numero_juntar_ms or agora - int(n["inicio_ms"]) > 450:
+				continue
+			if (n["alvo_pos"] as Vector2).distance_to(pos) > 26.0:
+				continue
+			if int(n["quadro"]) == quadro:
+				continue  # mesmo quadro = outro alvo do mesmo golpe em area (um alvo nao leva 2 golpes no mesmo quadro)
+			n["valor"] = int(n["valor"]) + int(partes["valor"])
+			n["critico"] = bool(n["critico"]) or bool(partes["critico"])
+			n["grande"] = bool(n["grande"]) or grande
+			n["alvo_pos"] = pos
+			n["ultimo_ms"] = agora
+			n["quadro"] = quadro
+			var lbl := n["label"] as Label
+			lbl.text = "%s%d%s%s" % [n["sinal"], n["valor"], "!" if n["critico"] else "", " pet" if n["sufixo_pet"] else ""]
+			_estilo_numero(lbl, cor, bool(n["grande"]))
+			_animar_numero(world, n)
+			return
 	var label: Label = _do_pool(world, "_hf_pool_numeros") as Label
 	if label == null:
 		label = Label.new()
 		label.z_as_relative = false
 		label.z_index = 3000
 		label.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.05, 0.95))
-		label.pivot_offset = Vector2(20, 12)
+		world.add_child(label)
+	label.text = texto
+	label.visible = true
+	label.modulate = Color.WHITE
+	_estilo_numero(label, cor, grande)
+	# 2) alvos vizinhos: sobe/abre para o lado ate nao encostar em outro numero na tela
+	_numeros_seguidos = (_numeros_seguidos + 1) if agora - _ultimo_numero_ms < 120 else 0
+	_ultimo_numero_ms = agora
+	var origem := pos
+	var lado := -1.0 if _numeros_seguidos % 2 == 0 else 1.0
+	for _i in 4:
+		var bate := false
+		for n in _numeros_ativos:
+			if n["world"] != world:
+				continue
+			var outro := n["label"] as Label
+			var c := outro.position + outro.size * 0.5
+			if absf(c.x - origem.x) < 46.0 and absf(c.y - origem.y) < 24.0:
+				bate = true
+				break
+		if not bate:
+			break
+		origem += Vector2(lado * 18.0, -22.0)
+	var entrada := {
+		"world": world, "label": label, "alvo_pos": pos, "origem": origem,
+		"valor": int(partes.get("valor", 0)), "sinal": str(partes.get("sinal", "")),
+		"critico": bool(partes.get("critico", false)), "sufixo_pet": bool(partes.get("pet", false)),
+		"grande": grande, "lado": lado, "inicio_ms": agora, "ultimo_ms": agora, "quadro": quadro,
+	}
+	if partes.is_empty():
+		entrada["sinal"] = "?"  # texto que nao e numero: nunca junta
+	_numeros_ativos.append(entrada)
+	_animar_numero(world, entrada)
+
+
+static func _partes_do_numero(texto: String) -> Dictionary:
+	var re := RegEx.create_from_string("^([-+])(\\d+)(!?)( pet)?$")
+	var m := re.search(texto)
+	if m == null:
+		return {}
+	return {"sinal": m.get_string(1), "valor": int(m.get_string(2)), "critico": m.get_string(3) == "!", "pet": m.get_string(4) != ""}
+
+
+static func _estilo_numero(label: Label, cor: Color, grande: bool) -> void:
+	label.add_theme_font_size_override("font_size", 34 if grande else 24)
+	label.add_theme_color_override("font_color", Color("#fff2a8") if cor == Color.WHITE else cor)
+	label.add_theme_constant_override("outline_size", 8 if grande else 6)
+	label.reset_size()
+	label.pivot_offset = label.size * 0.5
+
+
+static func _limpar_numeros_ativos() -> void:
+	var vivos: Array = []
+	for n in _numeros_ativos:
+		if is_instance_valid(n["world"]) and is_instance_valid(n["label"]) and (n["label"] as Label).visible:
+			vivos.append(n)
+	_numeros_ativos = vivos
+
+
+## pop (0,4 -> 1,3 -> 1,0), sobe ~26 px para o lado e some; total ~numero_duracao (0,6 s)
+static func _animar_numero(world: Node, n: Dictionary) -> void:
+	var label := n["label"] as Label
+	var anterior = label.get_meta("_hf_tween") if label.has_meta("_hf_tween") else null
+	if anterior is Tween and (anterior as Tween).is_valid():
+		(anterior as Tween).kill()
+	var origem: Vector2 = n["origem"]
+	var grande: bool = n["grande"]
+	var dx: float = float(n["lado"]) * 10.0
+	var sobe := 30.0 if grande else 24.0
+	var meio := label.size * 0.5
+	label.modulate = Color.WHITE
+	label.scale = Vector2(0.4, 0.4)
+	label.position = origem - meio
+	var tw := label.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.set_parallel(true)
+	var pico := Vector2(1.45, 1.45) if grande else Vector2(1.3, 1.3)
+	var fim := Vector2(1.15, 1.15) if grande else Vector2.ONE
+	var some := 0.16
+	tw.tween_property(label, "scale", pico, 0.07).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(label, "scale", fim, 0.09).set_delay(0.07)
+	tw.tween_method(func(t: float) -> void:
+		if is_instance_valid(label):
+			var e := 1.0 - (1.0 - t) * (1.0 - t)  # sai rapido e assenta
+			label.position = origem - meio + Vector2(dx * e, -sobe * e)
+	, 0.0, 1.0, numero_duracao - 0.1)
+	tw.tween_property(label, "modulate", Color(1, 1, 1, 0), some).set_delay(numero_duracao - some)
+	tw.chain().tween_callback(func() -> void:
+		_devolver_ao_pool(world, "_hf_pool_numeros", label)
+		_limpar_numeros_ativos()
+	)
+	label.set_meta("_hf_tween", tw)
+
+
+## Sem HitFeedback.ativo: numero simples, sem pop nem soma.
+static func _numero_simples(world: Node, pos: Vector2, texto: String, cor: Color, grande: bool) -> void:
+	var label: Label = _do_pool(world, "_hf_pool_numeros") as Label
+	if label == null:
+		label = Label.new()
+		label.z_as_relative = false
+		label.z_index = 3000
+		label.add_theme_color_override("font_outline_color", Color(0.1, 0.05, 0.05, 0.95))
 		world.add_child(label)
 	label.text = texto
 	label.visible = true
@@ -245,30 +438,12 @@ static func numero(world: Node, pos: Vector2, texto: String, cor: Color, grande:
 	label.add_theme_font_size_override("font_size", 34 if grande else 24)
 	label.add_theme_color_override("font_color", Color("#fff2a8") if cor == Color.WHITE else cor)
 	label.add_theme_constant_override("outline_size", 8 if grande else 6)
-	label.scale = Vector2(0.4, 0.4)
-	# numeros seguidos abrem em leque (no golpe em area caiam todos no mesmo ponto)
-	_numeros_seguidos = (_numeros_seguidos + 1) if Time.get_ticks_msec() - _ultimo_numero_ms < 120 else 0
-	_ultimo_numero_ms = Time.get_ticks_msec()
-	var lado := -1.0 if _numeros_seguidos % 2 == 0 else 1.0
-	var x0 := pos.x + randf_range(-8.0, 8.0)
-	var dx := lado * (14.0 + 10.0 * (_numeros_seguidos % 4) + randf_range(0.0, 6.0))
-	var alto := 34.0 if grande else 24.0
-	label.position = Vector2(x0, pos.y)
+	label.scale = Vector2.ONE
+	label.reset_size()
+	label.position = pos - label.size * 0.5
 	var tw := label.create_tween()
-	tw.set_ignore_time_scale(true)
-	tw.tween_property(label, "scale", Vector2(1.35, 1.35) if grande else Vector2(1.1, 1.1), 0.08)
-	tw.tween_property(label, "scale", Vector2(1.15, 1.15) if grande else Vector2.ONE, 0.08)
-	# arco: sobe e cai para o lado (parabola), quica pequeno e some
-	tw.parallel().tween_method(func(t: float) -> void:
-		if is_instance_valid(label):
-			var y := -alto * 4.0 * t * (1.0 - t) - 8.0 * t
-			label.position = Vector2(x0 + dx * t, pos.y + y)
-	, 0.0, 1.0, 0.5)
-	tw.tween_method(func(t: float) -> void:
-		if is_instance_valid(label):
-			label.position = Vector2(x0 + dx + dx * 0.2 * t, pos.y - 8.0 - 6.0 * 4.0 * t * (1.0 - t))
-	, 0.0, 1.0, 0.18)
-	tw.tween_property(label, "modulate", Color(1, 1, 1, 0), 0.3)
+	tw.tween_property(label, "position", label.position + Vector2(0, -24), numero_duracao)
+	tw.parallel().tween_property(label, "modulate", Color(1, 1, 1, 0), 0.2).set_delay(numero_duracao - 0.2)
 	tw.tween_callback(func() -> void: _devolver_ao_pool(world, "_hf_pool_numeros", label))
 
 

@@ -1432,17 +1432,25 @@ func _aplicar_degrau() -> void:
 func _ensure_shadow() -> void:
 	if shadow_sprite != null:
 		return
-	var texture := load("res://assets/sprites/decor_shadow_soft.png") as Texture2D
+	# mesma sombra de contato dos monstros (Enemy.textura_sombra): acima do chao, abaixo de todas as unidades
+	var texture := Enemy.textura_sombra()
 	if texture == null:
 		return
 	shadow_sprite = Sprite2D.new()
 	shadow_sprite.texture = texture
-	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	shadow_sprite.position = Vector2(0, 22)
-	shadow_sprite.scale = Vector2(0.70, 0.34)
-	shadow_sprite.modulate = Color(1, 1, 1, 0.58)
-	shadow_sprite.z_index = -1
+	shadow_sprite.scale = Vector2(0.74, 0.36)
+	shadow_sprite.z_as_relative = false
+	shadow_sprite.z_index = Enemy.SOMBRA_Z
 	add_child(shadow_sprite)
+	# nome e vida do heroi acima de todas as unidades
+	if name_label != null:
+		name_label.z_as_relative = false
+		name_label.z_index = Enemy.PLACA_Z
+	if health_bar != null:
+		health_bar.z_as_relative = false
+		health_bar.z_index = Enemy.PLACA_Z
 	if animador != null:
 		animador.definir_alvo(sprite, shadow_sprite)
 

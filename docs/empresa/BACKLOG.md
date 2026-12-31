@@ -37,6 +37,26 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [som] Ambiente: Eldoria sem o sino fixo de 392 Hz e sem estalo na emenda do loop (0,21 → 0,007 FS); floresta com rajadas nas copas, galho/pica-pau raro e pássaros perto/longe, uivo baixado; LUFS mantido. Nota 6,5. **feito (2)**
 - [ui] Atalhos de poção vazios escondidos (aparecem no editor do HUD ou com "Mostrar pocoes vazias", salvo no `hud_layout.json`); contorno preto nos números de vida, mana, XP e poções. Nota 6,0 (contorno quase não se vê; o tamanho da fonte é o problema). **feito (2)**
 
+## Feito no ciclo 4 (2026-12-30 noite)
+
+- [qa] Robô: a busca só passa para a célula vizinha se a reta entre os centros estiver livre (amostra 8 px, grade de "arestas sujas" montada uma vez por mapa); tempo do combate por `physics_frame`; travamento grava `obstaculos_perto` no JSON. O "travado" da floresta em (560, 5000) era a árvore `tree_small_c45` (545,7; 5029,5) entre as sondas, defeito do robô e não do mapa. OK 24/PROBLEMAS 3 → OK 25/PROBLEMAS 2 (sobram os 2 pontos isolados de Eldoria). Busca ~1,7× mais lenta, dentro do limite de 2×. **feito (4)**
+- [mobs/gráfico] **Profundidade** (`player.gd`, `enemy.gd`, `main.gd` z): herói, monstro e jogador remoto usam `clampi(y+20, ±1024)` em todos os ramos (atordoado e zona segura incluídos); sombra elíptica com degradê (`Enemy.textura_sombra()`, cor 0,05/0,06/0,10, alfa ~0,8 no núcleo) em z absoluto −98, abaixo de todas as unidades e acima do chão (−102..−99); nome e barra em z absoluto 1060; mortes no mesmo quadro defasadas 40–70 ms e empurrão 14–40 px. Qualidade BAIXA: sombra simples, sem defasagem. Notas: vídeo 6,5, gráfico 7,0. **feito (4)**
+- [vídeo] **Impacto no abate** (`hit_feedback.gd`, `combat_juice.gd`, `main_companheiros.gd::_player_area_attack`): pausa de abate 70 ms (era 100), tremor 0,14 s, clarão branco de 1 quadro (alfa 0,3, desliga na BAIXA); AoE com uma pausa só; números de dano somam no mesmo alvo em 150 ms, se afastam entre alvos vizinhos (7 números legíveis no giro), "pop" e 0,6 s; sorteios do efeito com `_rng` próprio. Notas: vídeo 6,5, gráfico 7,0. **feito (4)**
+- [som] **Mixagem final** (`audio_manager.gd`, `tools/audio/medir_mix.py` novo): Master com compressor (−9 dB, 2:1, 8 ms) e HardLimiter (teto −1,5 dB, +7,5 dB de entrada); até 3 cópias do mesmo som em `play_sfx` e 2 do mesmo grunhido em `play_sfx_em` (a nova rouba a mais antiga); ducking −5 → −3 dB. Gravação: −17,9 → −15,9 LUFS, TP −0,6 → −1,3 dBTP, salto luta × ambiente 10,8 → 8,3 LU. Nota 6,5. **feito (4)**
+- Teste automático 69 OK; anti-trapaça ok; gravação 11 abates (varia 10–11 entre rodadas porque o nível dos javalis é sorteado).
+
+## Crítica dos jurados no ciclo 4 (maior ganho para o próximo, em ordem)
+
+1. **(diretor de fotografia, tarefa nº 1)** Árvores e pedras não projetam sombra: agora que as unidades têm sombra, o cenário parece colado no chão. Sombra de contato elíptica sob cada tronco e rocha mais sombra de copa deslocada na direção da luz (alfa ~0,35).
+2. [vídeo/gráfico] **O clarão de tela inteira piorou a leitura**: +37% de brilho num quadro, cobre o HUD, 5 vezes em 7 s, vira estrobo no celular. Trocar por flash branco de 2–3 quadros só no sprite do alvo que morre, com faísca ou anel no ponto do golpe (ou só no mundo, alfa 0,15–0,2).
+3. [som] O ambiente ficou alto (S −25,4 → −21,0 LUFS) e os golpes leves se afogam. Voltar o ambiente para −24/−25 S (−4 dB no bus do ambiente ou fora do ganho do limitador); medir a redução de ganho do limitador e baixar a entrada para +4/+5 dB se ele cortar mais de 3 dB; ducking audível de −6 dB (20–30 ms de ataque, 250 ms de volta); camada de 2–5 kHz nos golpes leves.
+4. [gráfico] A sombra do herói é mais fraca que a dos javalis e some no calçamento de Eldoria; tom marrom, não frio. Nome e barra do javali de trás caem sobre o tronco do herói no corpo a corpo; os números (−90) invadem a placa "Aventureiro". Limitar a subida dos números e afastar as placas do herói.
+5. [vídeo] Animação de morte de verdade (tombar, achatar, quicar, sumir) e golpe do herói com antecipação e continuação. Telégrafo vermelho do javali com contorno.
+6. [gráfico] Continuam: trilha de terra lisa com borda em escada (tufos, pedrinhas, variação); tapete de flores carimbado e saturado em Eldoria, com emendas verticais no calçamento.
+7. [gráfico] Eldoria sem a mesma luz da floresta (raios, vinheta): iluminação por mapa com a mesma lógica. Quadro escuro com "OK: falar com Marcos o mestre" sobre o calçamento cru na troca de mapa (~21 s da gravação).
+
+Nota técnica: com o limite ±1024, toda unidade abaixo de y≈1004 tem z 1024 e a ordem fica só com o `y_sort_enabled` do `world` (coerente porque todos têm o pé em +20). Unificar a profundidade dos ~20 lugares com esse limite fica para outro ciclo. O `CLAUDE.md` diz que a floresta tem 5600x4480; `data/maps.json` tem 10400x8320.
+
 ## Feito no ciclo 3 (2026-12-30)
 
 - [mobs/vídeo] **Morte com peso** (`enemy.gd::_spawn_death_animation`, `combat_juice.gd::poeira_chao`, `item_drop.gd::_pular`): corpo empurrado 22–30 px na direção do golpe, pulinho, pouso achatado, esmaece e afunda 3 px; drop pula −26 px com quique e nome só ao pousar (contorno 4, fonte 16). Desliga na qualidade BAIXA ou com HitFeedback desligado; metade da poeira na MÉDIA. Nota 6,4. **feito (3)**
@@ -50,7 +70,7 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 
 ## Revisão de diretor de fotografia (ciclo 3, 6 instantes do depois)
 
-1. **(tarefa nº 1 do próximo ciclo)** Herói e javalis parecem flutuar e se fundem num bolo: a sombra de contato (ciclo 1) quase não aparece e falta ordenação por profundidade. Sombra elíptica suave e mais escura sob cada unidade; y-sort no herói, javalis e placas de nome.
+1. **feito (4)** Herói e javalis parecem flutuar e se fundem num bolo: a sombra de contato (ciclo 1) quase não aparece e falta ordenação por profundidade. Sombra elíptica suave e mais escura sob cada unidade; y-sort no herói, javalis e placas de nome.
 2. Tapete de flores carimbado (mesma densidade, rosa e azul saturados, sem clareira): espalhar por ruído em moitas, dessaturar ~25%, variar tamanho e rotação.
 3. Trilha de terra lisa e desfocada, em resolução menor que as árvores e recortada contra a grama: textura com pedriscos e sulcos na mesma densidade de pixels e borda com tufos.
 

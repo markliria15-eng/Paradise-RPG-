@@ -4,8 +4,10 @@ extends Node
 # 1. Entra no modo offline (Guerreiro), como tests/teste_automatico.gd.
 # 2. forest_boars e city_eldoria: anda ate cada portal (data/maps.json) e ate 8 pontos livres
 #    sorteados com semente fixa, medindo o tempo. Segue a rota da busca em grade (32 px,
-#    _is_point_blocked) simplificada em retas livres; se andar < 8 px em 3 s num trecho marca
-#    "travado" e desiste. Alvo sem rota a partir do spawn vira "isolado" (tamanho da ilha).
+#    _is_point_blocked; so passa de uma celula a vizinha se a reta entre os centros for livre,
+#    amostrada a cada 8 px) simplificada em retas livres; se andar < 8 px em 3 s num trecho marca
+#    "travado" (com os obstaculos perto) e desiste. Alvo sem rota a partir do spawn vira
+#    "isolado" (tamanho da ilha).
 # 3. Floresta: 5 "Javali Selvagem", heroi com vida alta, ataque basico virado para o alvo,
 #    confere que a vida do javali cai e mede o tempo de cada abate (sinal killed).
 # 4. Espada de Ferro (data/recipes.json): so cria se o nivel de Ferreiro deixar; nao da materiais.
@@ -149,6 +151,15 @@ func _coletar_erros(etapa: String) -> void:
 		_item(false, "erro de script em " + txt)
 
 
+# relogio de FISICA (segundos de jogo que a fisica andou); sob carga o Godot corta passos de
+# fisica por frame e o tempo de processo/timers correria sem o jogo andar
+var relogio_fisica := 0.0
+
+
+func _physics_process(delta: float) -> void:
+	relogio_fisica += delta
+
+
 func _esperar(segundos: float) -> void:
 	await get_tree().create_timer(segundos).timeout
 
@@ -228,8 +239,11 @@ func _explorar_mapa(map_id: String) -> void:
 		_item(false, "%s: so achei %d pontos livres em %d tentativas" % [map_id, achados, tentativas])
 	# busca em grade uma vez por mapa, a partir do spawn: cada celula guarda a celula de onde veio
 	var t_busca := Time.get_ticks_msec()
+	chamadas_bloqueio = 0
 	var pais := _mapa_alcancavel(spawn, tamanho)
-	info["busca"] = {"celulas_alcancaveis": pais.size(), "celula_px": int(CELULA), "ms": Time.get_ticks_msec() - t_busca}
+	info["busca"] = {"celulas_alcancaveis": pais.size(), "celula_px": int(CELULA), "ms": Time.get_ticks_msec() - t_busca,
+		"ms_preparo": _ms_preparo, "chamadas_is_point_blocked": chamadas_bloqueio, "amostra_px": int(AMOSTRA_PX),
+		"arestas_sujas_pct": snappedf(100.0 * (_sujas_hz.count(1) + _sujas_vt.count(1)) / maxf(1.0, _sujas_hz.size() + _sujas_vt.size()), 0.1)}
 	for alvo in alvos:
 		if _sem_tempo():
 			break
@@ -260,7 +274,7 @@ func _explorar_mapa(map_id: String) -> void:
 				txt += " (portal levou para %s)" % r["levou_para"]
 			_item(true, txt)
 		elif r["travado_em"] != null:
-			_item(false, txt + " TRAVADO em (%d, %d) [%s] no trecho %d/%d indo para (%d, %d)" % [r["travado_em"][0], r["travado_em"][1], r.get("bloqueio", "?"), r.get("trecho", 0), rota.size() - 1, r.get("indo_para", [0, 0])[0], r.get("indo_para", [0, 0])[1]] + ("" if not r.has("colidiu_com") else " colidiu com " + str(r["colidiu_com"])))
+			_item(false, txt + " TRAVADO em (%d, %d) [%s] no trecho %d/%d indo para (%d, %d)" % [r["travado_em"][0], r["travado_em"][1], r.get("bloqueio", "?"), r.get("trecho", 0), rota.size() - 1, r.get("indo_para", [0, 0])[0], r.get("indo_para", [0, 0])[1]] + ("" if not r.has("colidiu_com") else " colidiu com " + str(r["colidiu_com"])) + _texto_obstaculo(r.get("obstaculos_perto", [])))
 		else:
 			_item(false, txt + " NAO CHEGOU (%s, parou a %d px)" % [r.get("motivo", "?"), r.get("faltou_px", 0)])
 
@@ -272,10 +286,122 @@ func _celula(pos: Vector2) -> Vector2i:
 	return Vector2i(int(pos.x / CELULA), int(pos.y / CELULA))
 
 
+var _cache_mapa := ""
+# aresta "suja" (1): algo que bloqueia (obstaculo, mascara fechada) pode cair na faixa que as
+# amostras da reta entre os dois centros testam, contando as sondas de _is_point_blocked
+# (+-12 x, +-10 y). Aresta limpa (0): toda a faixa esta livre, dispensa amostrar (corta o custo).
+# _sujas_hz[(x, y)] = aresta (x, y)-(x+1, y); _sujas_vt[(x, y)] = aresta (x, y)-(x, y+1)
+var _sujas_hz := PackedByteArray()
+var _sujas_vt := PackedByteArray()
+var _sujas_w := 0
+var _sujas_h := 0
+var _tam_cache := Vector2.ZERO
+var _ms_preparo := 0
+const SONDA_X := 12.0
+const SONDA_Y := 10.0
+# faixa testada por uma aresta, relativa ao canto da celula de menor indice: [x0, x1, y0, y1]
+# (= [4, 60, 6, 26] e [4, 28, 6, 58]; _vizinho_ok usa esses numeros direto, por velocidade)
+const FAIXA_HZ := [CELULA * 0.5 - SONDA_X, CELULA * 1.5 + SONDA_X, CELULA * 0.5 - SONDA_Y, CELULA * 0.5 + SONDA_Y]
+const FAIXA_VT := [CELULA * 0.5 - SONDA_X, CELULA * 0.5 + SONDA_X, CELULA * 0.5 - SONDA_Y, CELULA * 1.5 + SONDA_Y]
+
+
+# chamar no comeco de cada busca (_mapa_alcancavel, _ilha): refaz os caches se o mapa mudou
+func _conferir_cache() -> void:
+	var mapa := str(main.get("current_map"))
+	if mapa != _cache_mapa:
+		_cache_mapa = mapa
+		_montar_sujas()
+
+
+# marca as arestas cuja faixa encosta em r (conservador: +1 px)
+func _marcar_faixa(arr: PackedByteArray, faixa: Array, r: Rect2) -> void:
+	var x0 := maxi(0, floori((r.position.x - 1.0 - faixa[1]) / CELULA))
+	var x1 := mini(_sujas_w - 1, floori((r.end.x + 1.0 - faixa[0]) / CELULA))
+	var y0 := maxi(0, floori((r.position.y - 1.0 - faixa[3]) / CELULA))
+	var y1 := mini(_sujas_h - 1, floori((r.end.y + 1.0 - faixa[2]) / CELULA))
+	for yy in range(y0, y1 + 1):
+		var base := yy * _sujas_w
+		for xx in range(x0, x1 + 1):
+			arr[base + xx] = 1
+
+
+func _marcar_sujas(r: Rect2) -> void:
+	_marcar_faixa(_sujas_hz, FAIXA_HZ, r)
+	_marcar_faixa(_sujas_vt, FAIXA_VT, r)
+
+
+func _montar_sujas() -> void:
+	var t0 := Time.get_ticks_msec()
+	var tam: Vector2 = main.get("current_map_size")
+	_tam_cache = tam
+	_sujas_w = int(tam.x / CELULA) + 2
+	_sujas_h = int(tam.y / CELULA) + 2
+	_sujas_hz = PackedByteArray()
+	_sujas_hz.resize(_sujas_w * _sujas_h)
+	_sujas_vt = PackedByteArray()
+	_sujas_vt.resize(_sujas_w * _sujas_h)
+	_ms_preparo = 0
+	if _cache_mapa == "bat_cave":  # caverna antiga tem teste proprio de chao: sempre amostra
+		_sujas_hz.fill(1)
+		_sujas_vt.fill(1)
+		return
+	_sujas_hz.fill(0)
+	_sujas_vt.fill(0)
+	for o in main.get("solid_obstacles"):
+		_marcar_sujas(main.call("_obstacle_world_rect", o))
+	var img: Image = main.get("forest_walk_image")
+	if img != null:
+		var cel := maxf(1.0, float(main.get("forest_walk_cell")))
+		var w := img.get_width()
+		var h := img.get_height()
+		var r8 := img.duplicate() as Image
+		if r8.is_compressed():
+			r8.decompress()
+		r8.convert(Image.FORMAT_R8)  # canal r, o mesmo que _is_forest_walkable le (r > 0.5 = livre)
+		var bytes := r8.get_data()
+		for py in h:
+			var base := py * w
+			var ini := -1
+			for px in w + 1:
+				var fechado := px < w and bytes[base + px] <= 127
+				if fechado and ini < 0:
+					ini = px
+				elif not fechado and ini >= 0:
+					_marcar_sujas(Rect2(ini * cel, py * cel, (px - ini) * cel, cel))
+					ini = -1
+		# fora da mascara conta como fechado
+		_marcar_sujas(Rect2(w * cel, 0, tam.x + CELULA, tam.y + CELULA))
+		_marcar_sujas(Rect2(0, h * cel, tam.x + CELULA, tam.y + CELULA))
+	_ms_preparo = Time.get_ticks_msec() - t0
+
+
+# pode ir da celula c para a vizinha n: o centro de n livre E a reta entre os centros livre
+# (amostra de AMOSTRA_PX). So o centro nao basta: as sondas de +-10/+-12 px de _is_point_blocked
+# deixam faixas sem teste entre dois centros (ex.: arvore tree_small_c45 da floresta em y 5018-5030)
+func _vizinho_ok(c: Vector2i, n: Vector2i) -> bool:
+	if _bloqueado(_centro(n)):
+		return false
+	# aresta limpa (ver _sujas_hz/_sujas_vt) dispensa as amostras; b = celula de menor indice
+	var bx := mini(c.x, n.x)
+	var by := mini(c.y, n.y)
+	if bx >= 0 and by >= 0 and bx < _sujas_w and by < _sujas_h:
+		var ox := bx * CELULA
+		var oy := by * CELULA
+		# borda: _is_point_blocked fecha a 18 px da beira do mapa
+		if ox + 4.0 >= 19.0 and oy + 6.0 >= 19.0:
+			if c.y == n.y:
+				if ox + 60.0 <= _tam_cache.x - 19.0 and oy + 26.0 <= _tam_cache.y - 19.0 and _sujas_hz[by * _sujas_w + bx] == 0:
+					return true
+			elif ox + 28.0 <= _tam_cache.x - 19.0 and oy + 58.0 <= _tam_cache.y - 19.0 and _sujas_vt[by * _sujas_w + bx] == 0:
+				return true
+	return _reta_livre(_centro(c), _centro(n), false)
+
+
 # busca em largura numa grade de 32 px usando _is_point_blocked (o mesmo teste do jogo);
 # devolve as celulas que se alcancam a partir do spawn; o valor de cada uma e a celula-pai
 # (de onde a busca veio), para montar a rota; a origem e pai dela mesma
 func _mapa_alcancavel(origem: Vector2, tamanho: Vector2) -> Dictionary:
+	_conferir_cache()
 	var vistos := {}
 	var fila: Array = [_celula(origem)]
 	vistos[fila[0]] = fila[0]
@@ -288,7 +414,7 @@ func _mapa_alcancavel(origem: Vector2, tamanho: Vector2) -> Dictionary:
 			var n: Vector2i = c + d
 			if n.x < 0 or n.y < 0 or n.x > limite.x or n.y > limite.y or vistos.has(n):
 				continue
-			if _bloqueado(_centro(n)):
+			if not _vizinho_ok(c, n):
 				continue
 			vistos[n] = c
 			fila.append(n)
@@ -299,17 +425,21 @@ func _centro(c: Vector2i) -> Vector2:
 	return (Vector2(c) + Vector2(0.5, 0.5)) * CELULA
 
 
+var chamadas_bloqueio := 0
+
+
 func _bloqueado(pos: Vector2) -> bool:
+	chamadas_bloqueio += 1
 	return bool(main.call("_is_point_blocked", pos))
 
 
-const AMOSTRA_PX := 16.0
+const AMOSTRA_PX := 8.0  # era 16: deixava passar arvores pequenas entre duas amostras
 
 
-# reta livre se nenhuma amostra a cada 16 px (e o ponto final) esta bloqueada
-func _reta_livre(a: Vector2, b: Vector2) -> bool:
+# reta livre se nenhuma amostra a cada AMOSTRA_PX (e o ponto final, se testar_fim) esta bloqueada
+func _reta_livre(a: Vector2, b: Vector2, testar_fim: bool = true) -> bool:
 	var n := int(ceil(a.distance_to(b) / AMOSTRA_PX))
-	for k in range(1, n + 1):
+	for k in range(1, n + 1 if testar_fim else n):
 		if _bloqueado(a.lerp(b, float(k) / n)):
 			return false
 	return true
@@ -350,6 +480,7 @@ func _rota(pais: Dictionary, origem: Vector2, alvo: Vector2) -> Array:
 # alvo sem rota: tamanho da ilha (celulas livres ligadas ao alvo) e a celula alcancavel mais proxima
 func _ilha(alvo: Vector2, pais: Dictionary, tamanho: Vector2) -> Dictionary:
 	var limite := Vector2i(int(tamanho.x / CELULA), int(tamanho.y / CELULA))
+	_conferir_cache()
 	var inicio := _celula(alvo)
 	var vistos := {inicio: true}
 	var fila: Array = [inicio]
@@ -362,7 +493,7 @@ func _ilha(alvo: Vector2, pais: Dictionary, tamanho: Vector2) -> Dictionary:
 			var n: Vector2i = c + d
 			if n.x < 0 or n.y < 0 or n.x > limite.x or n.y > limite.y or vistos.has(n):
 				continue
-			if _bloqueado(_centro(n)):
+			if not _vizinho_ok(c, n):
 				continue
 			vistos[n] = true
 			fila.append(n)
@@ -440,6 +571,7 @@ func _andar_ate(map_id: String, alvo: Vector2, eh_portal: bool, rota: Array = []
 					var col: Object = cb.get_slide_collision(cb.get_slide_collision_count() - 1).get_collider()
 					if col is Node:
 						r["colidiu_com"] = "%s (%s)" % [str((col as Node).get_path()), (col as Node).get_class()]
+				r["obstaculos_perto"] = _obstaculos_perto_json(p.global_position, map_id)
 				break
 			ref_pos = p.global_position
 			ref_t = t
@@ -455,6 +587,66 @@ func _andar_ate(map_id: String, alvo: Vector2, eh_portal: bool, rota: Array = []
 			r["faltou_px"] = int(p.global_position.distance_to(alvo))
 	r["tempo_s"] = snappedf(t, 0.01)
 	return r
+
+
+const OBSTACULOS_RAIO_PX := 48.0
+var _props_kit: Array = []  # [{"nome", "pos", "rect"}] de data/forest_kit.json (so leitura)
+
+
+# obstaculos solidos (main._obstaculos_perto) numa caixa em volta do ponto, como [x, y, w, h];
+# na floresta tenta dizer qual prop do forest_kit.json e (mesma caixa de colisao)
+func _obstaculos_perto_json(pos: Vector2, map_id: String) -> Array:
+	var lista: Array = []
+	if not main.has_method("_obstaculos_perto"):
+		return lista
+	var caixa := Rect2(pos - Vector2.ONE * OBSTACULOS_RAIO_PX, Vector2.ONE * OBSTACULOS_RAIO_PX * 2.0)
+	for o in main.call("_obstaculos_perto", caixa):
+		var rr: Rect2 = main.call("_obstacle_world_rect", o)
+		if not rr.intersects(caixa):
+			continue
+		var item := {"tipo": str(o.get("type", "rect")), "rect": [snappedf(rr.position.x, 0.1), snappedf(rr.position.y, 0.1), snappedf(rr.size.x, 0.1), snappedf(rr.size.y, 0.1)],
+			"distancia_px": int(_distancia_rect(rr, pos))}
+		var prop := _prop_do_kit(rr, map_id)
+		if not prop.is_empty():
+			item["prop"] = prop["nome"]
+			item["prop_pos"] = prop["pos"]
+		lista.append(item)
+	lista.sort_custom(func(x, y) -> bool: return x["distancia_px"] < y["distancia_px"])
+	return lista
+
+
+func _texto_obstaculo(lista: Array) -> String:
+	if lista.is_empty():
+		return ""
+	var o: Dictionary = lista[0]
+	return " | obstaculo mais perto: %s rect %s a %d px (%d no raio de %d px)" % [str(o.get("prop", o["tipo"])) + ("" if not o.has("prop_pos") else " em " + str(o["prop_pos"])), str(o["rect"]), o["distancia_px"], lista.size(), int(OBSTACULOS_RAIO_PX)]
+
+
+func _distancia_rect(rr: Rect2, pos: Vector2) -> float:
+	var q := Vector2(clampf(pos.x, rr.position.x, rr.end.x), clampf(pos.y, rr.position.y, rr.end.y))
+	return q.distance_to(pos)
+
+
+func _prop_do_kit(rr: Rect2, map_id: String) -> Dictionary:
+	if map_id != "forest_boars" and map_id != "world_reset":
+		return {}
+	if _props_kit.is_empty():
+		var dados: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/forest_kit.json"))
+		if typeof(dados) != TYPE_DICTIONARY:
+			return {}
+		for pr in (dados as Dictionary).get("props", []):
+			var col: Array = pr.get("collision", [])
+			var ps: Array = pr.get("pos", [])
+			if col.size() < 4 or ps.size() < 2:
+				continue
+			var pp := Vector2(float(ps[0]), float(ps[1]))
+			_props_kit.append({"nome": str(pr.get("texture", "?")).get_file().get_basename(), "pos": [snappedf(pp.x, 0.1), snappedf(pp.y, 0.1)],
+				"rect": Rect2(pp + Vector2(float(col[0]), float(col[1])), Vector2(float(col[2]), float(col[3])))})
+	for pr in _props_kit:
+		var kr: Rect2 = pr["rect"]
+		if kr.position.distance_to(rr.position) < 2.0 and kr.size.distance_to(rr.size) < 2.0:
+			return pr
+	return {}
 
 
 # ---------------------------------------------------------------- combate
@@ -505,9 +697,11 @@ func _combate() -> void:
 		var golpes := 0
 		var t := 0.0
 		var golpes_sem_dano := 0
+		# tempo de FISICA, como em _andar_ate: sob carga o tempo de processo corre sem o jogo andar
+		var t0 := relogio_fisica
 		while not morto[0] and t < ABATE_MAX_S and not _sem_tempo():
-			await get_tree().process_frame
-			t += get_process_delta_time()
+			await get_tree().physics_frame
+			t = relogio_fisica - t0
 			if not is_instance_valid(e) or morto[0]:
 				break
 			_vida_alta()
@@ -523,7 +717,7 @@ func _combate() -> void:
 				p.call("basic_attack")
 				golpes += 1
 				await _esperar(0.35)
-				t += 0.35
+				t = relogio_fisica - t0
 				if is_instance_valid(e) and not morto[0]:
 					var depois := int(e.get("vida"))
 					if depois < antes:

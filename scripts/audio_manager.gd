@@ -15,6 +15,17 @@ const POOL_2D := 6
 const MAX_VOZES_MONSTRO := 3
 const VOZ_BASE_DB := -9.0      # vozes bem abaixo dos golpes (antes -4 dB como os outros SFX)
 const VOZ_DUCK_DB := -5.0      # quanto as vozes abaixam no acerto do heroi
+# Mixagem final (2026-12-30, critica do jurado de som): no maximo MAX_POR_SOM copias do mesmo
+# som tocando juntas (a seguinte rouba a mais antiga). Master: compressor suave (cola, so
+# pega os picos da luta) + limitador duro com teto -1,5 dB (true peak abaixo de -1 dBTP) e
+# ganho para o integrado ficar perto de -16 LUFS. A luta fica onde estava (o limitador segura) e
+# o ambiente sobe ~5 dB e abaixa menos no acerto: salto luta x ambiente (S, mediana) de 10,8
+# para ~6 LU; pico de luta x ambiente de 18 para 13 LU (medir: tools/audio/medir_mix.py).
+const MAX_POR_SOM := 3
+const MAX_POR_VOZ := 2          # vozes de monstro: no maximo 2 do mesmo grunhido
+const AMBIENTE_GANHO_DB := -1.0  # ganho extra so do ambiente (0 = sem efeito no bus)
+const MASTER_LIMITE_DB := -1.5
+const MASTER_GANHO_DB := 7.5    # entra no limitador (pre_gain)
 
 var sfx_volume := 0.8
 var streams: Dictionary = {}
@@ -66,6 +77,11 @@ func _criar_buses() -> void:
 			var i := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(i, nome)
 			AudioServer.set_bus_send(i, "Master")
+	var amb := AudioServer.get_bus_index("Ambiente")
+	if AMBIENTE_GANHO_DB != 0.0 and AudioServer.get_bus_effect_count(amb) == 0:
+		var a := AudioEffectAmplify.new()
+		a.volume_db = AMBIENTE_GANHO_DB
+		AudioServer.add_bus_effect(amb, a)
 	var sfx := AudioServer.get_bus_index("SFX")
 	if AudioServer.get_bus_effect_count(sfx) == 0:
 		var c := AudioEffectCompressor.new()
@@ -74,14 +90,34 @@ func _criar_buses() -> void:
 		c.attack_us = 5000.0
 		c.release_ms = 120.0
 		AudioServer.add_bus_effect(sfx, c)
-	if AudioServer.get_bus_effect_count(0) == 0:
-		var l := AudioEffectLimiter.new()
-		l.ceiling_db = -1.0
-		l.threshold_db = -3.0
-		AudioServer.add_bus_effect(0, l)
+	_montar_master()
+
+# Master: compressor suave -> limitador duro. Dois efeitos baratos (sem lookahead longo),
+# leves no celular. Troca o AudioEffectLimiter antigo (sem teto real) se ele estiver la.
+func _montar_master() -> void:
+	for k in range(AudioServer.get_bus_effect_count(0) - 1, -1, -1):
+		var e := AudioServer.get_bus_effect(0, k)
+		if e is AudioEffectHardLimiter:
+			return  # ja montado
+		if e is AudioEffectLimiter:
+			AudioServer.remove_bus_effect(0, k)
+	var c := AudioEffectCompressor.new()
+	# o detector olha o pico da amostra: golpe chega a ~-1 dBFS, ambiente fica abaixo de -12.
+	# Limiar -9 / 2:1 tira ~4 dB so do pico dos golpes (com -16 tirava ~9 dB e matava a luta)
+	c.threshold = -9.0
+	c.ratio = 2.0
+	c.attack_us = 8000.0  # 8 ms: deixa passar o estalo do golpe (transiente) antes de agir
+	c.release_ms = 160.0
+	c.gain = 0.0
+	AudioServer.add_bus_effect(0, c)
+	var l := AudioEffectHardLimiter.new()
+	l.ceiling_db = MASTER_LIMITE_DB
+	l.pre_gain_db = MASTER_GANHO_DB
+	l.release = 0.12
+	AudioServer.add_bus_effect(0, l)
 
 # baixa o ambiente um instante no impacto (o golpe aparece mais)
-func abaixar_ambiente(db := -5.0, volta := 0.25) -> void:
+func abaixar_ambiente(db := -3.0, volta := 0.25) -> void:
 	_abaixar_vozes()
 	var i := AudioServer.get_bus_index("Ambiente")
 	if i < 0:
@@ -138,17 +174,45 @@ func play_sfx(key: String, volume: float = 1.0, min_gap: float = 0.05, pitch_min
 		return
 	last_played[key] = now
 	var p: AudioStreamPlayer
-	if key in UI_SONS:
-		p = ui_pool[next_ui]
-		next_ui = (next_ui + 1) % ui_pool.size()
+	var lista: Array = ui_pool if key in UI_SONS else pool
+	var antigo = _mais_antigo_do_som(lista, key, MAX_POR_SOM)
+	if antigo != null:
+		p = antigo  # ja ha MAX_POR_SOM copias: rouba a mais antiga
+	elif lista == ui_pool:
+		p = _livre_ou_proximo(ui_pool, next_ui)
+		next_ui = (ui_pool.find(p) + 1) % ui_pool.size()
 	else:
-		p = pool[next_player]
-		next_player = (next_player + 1) % pool.size()
+		p = _livre_ou_proximo(pool, next_player)
+		next_player = (pool.find(p) + 1) % pool.size()
+	p.set_meta("som", key)
+	p.set_meta("t0", now)
 	p.stream = stream
 	# ate +6 dB (volume 2.0); antes o limite 1.0 anulava pedidos acima de 1
 	p.volume_db = linear_to_db(clampf(sfx_volume * volume, 0.001, 2.0)) - 4.0 + randf_range(-1.5, 1.5)
 	p.pitch_scale = randf_range(pitch_min, pitch_max)
 	p.play()
+
+# devolve o player mais antigo tocando `key` se ja houver `limite` copias; senao null
+func _mais_antigo_do_som(lista: Array, key: String, limite: int):
+	var n := 0
+	var antigo = null
+	var t_min := INF
+	for q in lista:
+		if q.playing and str(q.get_meta("som", "")) == key:
+			n += 1
+			var t := float(q.get_meta("t0", 0.0))
+			if t < t_min:
+				t_min = t
+				antigo = q
+	return antigo if n >= limite else null
+
+# primeiro player livre a partir de `inicio`; todos ocupados: o proprio `inicio` (fila)
+func _livre_ou_proximo(lista: Array, inicio: int):
+	for i in lista.size():
+		var q = lista[(inicio + i) % lista.size()]
+		if not q.playing:
+			return q
+	return lista[inicio % lista.size()]
 
 # sorteia uma variante <key>_N (nunca a mesma duas vezes seguidas) ou usa <key>.wav
 func _escolher_stream(key: String) -> AudioStream:
@@ -182,13 +246,13 @@ func play_sfx_em(key: String, pos: Vector2, volume := 1.0, min_gap := 0.12, pmin
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(last_played.get(key, -10.0)) < min_gap:
 		return
-	if _vozes_tocando() >= MAX_VOZES_MONSTRO:
+	var q: AudioStreamPlayer2D = _mais_antigo_do_som(pool_2d, key, MAX_POR_VOZ)
+	if q == null and _vozes_tocando() >= MAX_VOZES_MONSTRO:
 		return
 	var stream := _escolher_stream(key)
 	if stream == null:
 		return
-	var q: AudioStreamPlayer2D = null
-	for i in pool_2d.size():  # pega um livre a partir do proximo da fila
+	for i in (0 if q != null else pool_2d.size()):  # pega um livre a partir do proximo da fila
 		var c: AudioStreamPlayer2D = pool_2d[(next_2d + i) % pool_2d.size()]
 		if not c.playing:
 			q = c
@@ -197,6 +261,8 @@ func play_sfx_em(key: String, pos: Vector2, volume := 1.0, min_gap := 0.12, pmin
 	if q == null:
 		return
 	last_played[key] = now
+	q.set_meta("som", key)
+	q.set_meta("t0", now)
 	q.stream = stream
 	q.global_position = pos
 	var base := linear_to_db(clampf(sfx_volume * volume, 0.001, 2.0)) + VOZ_BASE_DB + randf_range(-1.5, 1.5)

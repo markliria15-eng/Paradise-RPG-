@@ -671,8 +671,7 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 			pet_allowed_target = target
 	_dismount_current_mount("Voce desceu da montaria para lutar.")
 	_spawn_area_effect(center, radius, skill_id)
-	HitFeedback.hitstop(world, 0.08)
-	HitFeedback.tremer(player_camera, 10.0, 0.22)
+	var mortos := 0
 	if center == player.global_position:
 		GolpeFx.anel(world, center, radius, _cor_do_golpe(skill_id))
 		if skill_id == "blade_spin":  # a lamina da uma volta inteira em torno do heroi
@@ -695,12 +694,21 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 			if not str(reacao_el["texto"]).is_empty():
 				_spawn_floating_text(enemy.global_position + Vector2(0, -72), str(reacao_el["texto"]), Color("#9fe8ff"), true)
 			enemy.receive_damage(damage)
+			if enemy.vida <= 0:
+				mortos += 1
 			CombatJuice.on_enemy_hit(self, player_camera, enemy, center, enemy.vida <= 0, false, true)
 			_spawn_floating_text(enemy.global_position + Vector2(0, -34), "-%d" % damage, Color("#ff4c4c"))
 			player.on_hit_enemy(skill_id)
 			if pet_allowed_target == null:
 				pet_allowed_target = enemy
 			hits += 1
+	# uma pausa so por golpe em area: se alguem morreu, a do abate (HitFeedback.abate, 1x por quadro,
+	# chamada no on_enemy_hit); senao uma pausa curta de acerto. Nunca somar pausas.
+	if mortos == 0 and hits > 0:
+		HitFeedback.hitstop(world, HitFeedback.hitstop_min)
+		HitFeedback.tremer(player_camera, 7.0, 0.16)
+	elif hits == 0:
+		HitFeedback.tremer(player_camera, 3.0, 0.1)
 	var elemento_area := Sistemico.elemento_da_habilidade(skill_id)
 	Sistemico.elemento_no_chao(center, radius * (0.6 if elemento_area == "veneno" else 1.0), elemento_area)
 	if skill_id == "fire_hurricane":

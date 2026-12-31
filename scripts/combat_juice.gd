@@ -22,6 +22,9 @@ static func on_enemy_hit(world: Node, camera: Camera2D, enemy: Node2D, from_pos:
 	if area:
 		forca = 0.5 if killed else 0.25
 	HitFeedback.golpe(world, camera, enemy, from_pos, forca, area)
+	if area and killed:
+		# golpe em area que mata: UMA pausa de abate por quadro (HitFeedback.abate ignora os outros mortos do mesmo giro)
+		HitFeedback.abate(world, camera)
 	# som do acerto (2026-12-29): antes o golpe que acertava soava igual ao golpe no vazio
 	if heavy or area:
 		AudioManager.play_sfx("impacto_forte", 1.0, 0.04, 0.85, 1.0)
