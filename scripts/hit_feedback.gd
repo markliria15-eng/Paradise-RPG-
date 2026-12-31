@@ -17,7 +17,16 @@ static var hitstop_max := 0.065  # golpe que nao mata fica abaixo da pausa de ab
 static var hitstop_time_scale := 0.05
 static var hitstop_abate := 0.07  # golpe que mata: 50..80 ms (jurado de video: antes chegava a 100 ms)
 static var tremida_abate := 9.0
-static var clarao_alfa := 0.3     # clarao branco de 1 quadro no abate (<= 0,35; desliga na qualidade Baixa)
+static var clarao_alfa := 0.3     # clarao branco de tela inteira (so se clarao_ligado; <= 0,35; desliga na qualidade Baixa)
+# Jurados (critica 2, nota de video 6,2): o clarao de tela inteira no abate (+37% de brilho num quadro,
+# cobria o HUD, 5x em 7 s) virava estrobo no celular. Agora fica DESLIGADO: o abate le pelo brilho
+# so no sprite do alvo que morre (brilho_abate) + anel fino de impacto no mundo (anel_impacto).
+static var clarao_ligado := false
+static var brilho_abate_segura := 0.05  # branco cheio ~1,5 quadro a 30 fps
+static var brilho_abate_some := 0.045   # e some em ~1,5 quadro: 2-3 quadros no total
+static var anel_duracao := 0.17
+static var anel_alfa := 0.55            # <= 0,6: branco-quente e fino, nada estourado
+static var anel_max_por_quadro := 6     # giro com muitos abates: 1 anel por alvo, com teto
 static var numero_juntar_ms := 150  # golpes no mesmo alvo dentro disso somam no mesmo numero
 static var numero_duracao := 0.6
 static var tremida_min := 4.0   # rodada 1 dos jurados: antes 1,5..8 lia como tremedeira, nao impacto
@@ -57,14 +66,14 @@ static func golpe(world: Node, camera: Camera2D, alvo: Node2D, de_onde: Vector2,
 	if area:
 		return  # no golpe em area a pausa e a tremida saem uma vez so (main_companheiros._player_area_attack / abate)
 	if forca >= 0.99:
-		abate(world, camera, dir)  # golpe que mata: pausa curta + tremida curta + clarao de 1 quadro
+		abate(world, camera, dir)  # golpe que mata: pausa curta + tremida curta (sem clarao de tela)
 		return
 	hitstop(world, lerpf(hitstop_min, hitstop_max, forca))
 	tremer(camera, lerpf(tremida_min, tremida_max, forca), lerpf(0.10, 0.22, forca), dir)
 
 
 ## Golpe que mata: uma pausa so por quadro (na area, varios mortos juntos nao somam pausas),
-## tremida curta e clarao branco de 1 quadro.
+## tremida curta. O clarao de tela inteira so sai com clarao_ligado (desligado por padrao).
 static func abate(world: Node, camera: Camera2D, dir := Vector2.ZERO) -> void:
 	if not ativo or world == null or not world.is_inside_tree():
 		return
@@ -74,7 +83,67 @@ static func abate(world: Node, camera: Camera2D, dir := Vector2.ZERO) -> void:
 	_abate_quadro = quadro
 	hitstop(world, hitstop_abate)
 	tremer(camera, tremida_abate, 0.14, dir)
-	clarao(world)
+	if clarao_ligado:
+		clarao(world)
+
+
+## Brilho do abate: o desenho que o jogador VE morrer (corpo da animacao de morte ou o "fantasma"
+## de spawn_death_burst; o no do inimigo sai da arvore no mesmo quadro) fica branco por 2-3 quadros.
+## Vale em todas as qualidades (e barato: o mesmo shader do flash de golpe).
+static func brilho_abate(sprite: CanvasItem) -> void:
+	if not ativo or sprite == null or not is_instance_valid(sprite):
+		return
+	piscar(sprite, 1.0, Color(1.0, 0.98, 0.92), brilho_abate_segura, brilho_abate_some)
+
+
+## Anel de impacto no MUNDO (nao na tela/HUD): elipse fina branco-quente que abre ~10 -> ~30 px
+## e some em ~0,17 s. Um por alvo morto; na qualidade Baixa nao sai (fica so o brilho no sprite).
+static var _aneis_quadro := -1
+static var _aneis_no_quadro := 0
+
+static func anel_impacto(world: Node, em: Vector2, raio := 30.0) -> void:
+	if not ativo or world == null or not world.is_inside_tree() or _qualidade_baixa():
+		return
+	var quadro := Engine.get_process_frames()
+	if quadro != _aneis_quadro:
+		_aneis_quadro = quadro
+		_aneis_no_quadro = 0
+	if _aneis_no_quadro >= anel_max_por_quadro:
+		return
+	_aneis_no_quadro += 1
+	var l: Line2D = _do_pool(world, "_hf_pool_aneis") as Line2D
+	if l == null:
+		l = Line2D.new()
+		var pts := PackedVector2Array()
+		for i in 32:
+			var a := TAU * i / 32.0
+			pts.append(Vector2(cos(a), sin(a) * 0.72))  # chao inclinado: circulo vira elipse
+		l.points = pts
+		l.closed = true
+		l.width = 1.0
+		l.antialiased = true
+		l.z_as_relative = false
+		l.z_index = 1996
+		l.set_meta("hf_anel", true)
+		world.add_child(l)
+	l.visible = true
+	l.global_position = em
+	l.default_color = Color(1.0, 0.95, 0.82, anel_alfa)
+	var anterior = l.get_meta("_hf_tween") if l.has_meta("_hf_tween") else null
+	if anterior is Tween and (anterior as Tween).is_valid():
+		(anterior as Tween).kill()
+	var tw := l.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_method(func(t: float) -> void:
+		if is_instance_valid(l):
+			var e := 1.0 - (1.0 - t) * (1.0 - t)  # abre rapido e assenta
+			l.scale = Vector2.ONE * lerpf(raio * 0.33, raio, e)
+			# a escala do no tambem engrossa a linha: compensa para ficar fina (~2,5 -> 1 px)
+			l.width = lerpf(2.5, 1.0, t) / maxf(l.scale.x, 0.01)
+			l.default_color.a = anel_alfa * (1.0 - t * t)
+	, 0.0, 1.0, anel_duracao)
+	tw.tween_callback(func() -> void: _devolver_ao_pool(world, "_hf_pool_aneis", l))
+	l.set_meta("_hf_tween", tw)
 
 
 ## Clarao branco suave (ColorRect numa CanvasLayer) que fica na tela exatamente 1 quadro desenhado.
@@ -129,7 +198,8 @@ static func _sprite_de(no: Node) -> CanvasItem:
 
 
 ## Flash: pinta o desenho inteiro de branco (shader) e volta. Se o desenho ja usa outro material, usa o brilho do modulate.
-static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Color.WHITE) -> void:
+## segura/some < 0: usa flash_duracao (35% segurando, 65% sumindo).
+static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Color.WHITE, segura := -1.0, some := -1.0) -> void:
 	if sprite == null or not is_instance_valid(sprite):
 		return
 	var mat := sprite.material as ShaderMaterial
@@ -141,7 +211,7 @@ static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Co
 		var antes := sprite.modulate
 		sprite.modulate = Color(2.4, 2.4, 2.4, antes.a)
 		var tw0 := sprite.create_tween()
-		tw0.tween_property(sprite, "modulate", antes, flash_duracao)
+		tw0.tween_property(sprite, "modulate", antes, (segura + some) if segura >= 0.0 and some >= 0.0 else flash_duracao)
 		return
 	mat.set_shader_parameter("flash_color", cor)
 	mat.set_shader_parameter("flash", intensidade)
@@ -150,11 +220,11 @@ static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Co
 		(anterior as Tween).kill()
 	var tw := sprite.create_tween()
 	tw.set_ignore_time_scale(true)
-	tw.tween_interval(flash_duracao * 0.35)
+	tw.tween_interval(segura if segura >= 0.0 else flash_duracao * 0.35)
 	tw.tween_method(func(v: float) -> void:
 		if is_instance_valid(mat):
 			mat.set_shader_parameter("flash", v)
-	, intensidade, 0.0, flash_duracao * 0.65)
+	, intensidade, 0.0, some if some >= 0.0 else flash_duracao * 0.65)
 	sprite.set_meta("_hf_tween", tw)
 
 

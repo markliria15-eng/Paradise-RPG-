@@ -9,7 +9,9 @@ extends Node
 #    "travado" (com os obstaculos perto) e desiste. Alvo sem rota a partir do spawn vira
 #    "isolado" (tamanho da ilha).
 # 3. Floresta: 5 "Javali Selvagem", heroi com vida alta, ataque basico virado para o alvo,
-#    confere que a vida do javali cai e mede o tempo de cada abate (sinal killed).
+#    confere que a vida do javali cai e mede o tempo de cada abate (sinal killed). A arena fica
+#    so com o javali medido (monstros do mapa a menos de ARENA_LIMPA_PX saem sem pagar abate) e
+#    o robo so bate a 80% do alcance (o golpe sai depois da antecipacao).
 # 4. Espada de Ferro (data/recipes.json): so cria se o nivel de Ferreiro deixar; nao da materiais.
 # 5. Erros de script capturados por um Logger (como CapturaDeErros do teste automatico).
 #
@@ -31,6 +33,7 @@ const TRAVADO_S := 3.0
 const ALVO_MAX_S := 45.0  # tempo de jogo por alvo; passou disso desiste ("demorou")
 const JAVALIS := 5
 const ABATE_MAX_S := 25.0
+const ARENA_LIMPA_PX := 700.0  # monstros do mapa (com SLEEP_DISTANCE 1200 eles perseguem de longe)
 # Sem GPU o jogo aguenta rodar mais rapido que o tempo real: o robo acelera o relogio do jogo
 # (Engine.time_scale) e devolve no fim. Os tempos do relatorio sao em segundos DE JOGO.
 # "-- --tempo-real" desliga a aceleracao.
@@ -681,10 +684,15 @@ func _combate() -> void:
 		_item(false, "combate: 'Javali Selvagem' nao existe em enemies_db")
 		return
 	var golpe_tirou := false
+	var intrusos_total := 0
 	for i in JAVALIS:
 		if _sem_tempo():
 			break
 		_vida_alta()
+		# arena so com o javali medido: monstros do mapa que chegam perto roubam a ficha de ataque e,
+		# mais perto do heroi, recebem o golpe (o ataque acerta o inimigo MAIS PROXIMO). Medido em
+		# 2026-12-31: era a causa dos abates "NAO morreu em 25 s" (ate 21 de 23 golpes no intruso).
+		intrusos_total += _tirar_intrusos(null, ARENA_LIMPA_PX)
 		var e: Node2D = main.ENEMY_SCENE.instantiate()
 		main.world.add_child(e)
 		var a := TAU * i / JAVALIS + 0.4
@@ -705,8 +713,10 @@ func _combate() -> void:
 			if not is_instance_valid(e) or morto[0]:
 				break
 			_vida_alta()
+			intrusos_total += _tirar_intrusos(e, ARENA_LIMPA_PX)  # renascidos que chegam no meio da luta
 			var falta: Vector2 = e.global_position - p.global_position
-			if falta.length() > 55.0:
+			# o golpe sai depois da antecipacao: bater no limite do alcance erra quem se mexe
+			if falta.length() > float(p.get("alcance")) * 0.8:
 				p.set("touch_input", falta.normalized())
 				continue
 			# encostado: vira para o javali (toque bem leve) e bate
@@ -740,11 +750,26 @@ func _combate() -> void:
 		if is_instance_valid(e) and not morto[0]:
 			e.queue_free()
 		await _esperar(0.3)
+	rel["intrusos_tirados_da_arena"] = intrusos_total
 	rel["golpe_tira_vida"] = golpe_tirou
 	if golpe_tirou:
 		_item(true, "golpe tira vida do javali")
 	else:
 		_item(false, "golpe_sem_dano: o ataque basico nao tirou vida de nenhum javali")
+
+
+# Tira da cena os monstros do mapa perto do heroi (menos o javali medido). Sem sinal killed:
+# nao paga XP/drop nem agenda renascimento. Devolve quantos tirou.
+func _tirar_intrusos(manter: Node, raio: float) -> int:
+	var n := 0
+	for o in get_tree().get_nodes_in_group("enemies"):
+		if o == manter or not is_instance_valid(o) or o.is_queued_for_deletion():
+			continue
+		if (o as Node2D).global_position.distance_to(p.global_position) < raio:
+			o.remove_from_group("enemies")
+			o.queue_free()
+			n += 1
+	return n
 
 
 # ---------------------------------------------------------------- espada

@@ -35,6 +35,10 @@ static func on_enemy_hit(world: Node, camera: Camera2D, enemy: Node2D, from_pos:
 		AudioManager.play_sfx("morte_javali", 0.9, 0.08, 0.85, 1.15)
 	if killed and enemy != null and is_instance_valid(enemy):
 		GolpeFx.marca(world, enemy.global_position, Color(0.9, 0.3, 0.2), 34.0)
+		# abate sem clarao de tela (jurados, critica 2): anel fino no ponto do golpe, 1 por alvo
+		# (o brilho no sprite sai no corpo que o jogador ve: Enemy._spawn_death_animation / spawn_death_burst)
+		var dir := from_pos.direction_to(enemy.global_position) if from_pos.distance_to(enemy.global_position) > 1.0 else Vector2.ZERO
+		HitFeedback.anel_impacto(world, enemy.global_position + Vector2(0, -14) - dir * 6.0, 26.0 if area else 30.0)
 
 
 static func hitstop(world: Node, duration: float) -> void:
@@ -81,11 +85,11 @@ static func spawn_death_burst(world: Node, at: Vector2, texture: Texture2D, spri
 		ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		ghost.flip_h = flip_h
 		ghost.scale = sprite_scale
-		ghost.modulate = Color(2.2, 2.2, 2.2, 1.0)
 		ghost.z_index = 1999
 		ghost.z_as_relative = false
 		world.add_child(ghost)
 		ghost.global_position = at
+		HitFeedback.brilho_abate(ghost)  # branco 2-3 quadros so no desenho (antes modulate 2,2 estourado)
 		var tween := ghost.create_tween()
 		tween.set_parallel(true)
 		tween.tween_property(ghost, "scale", sprite_scale * Vector2(1.35, 0.55), 0.22)

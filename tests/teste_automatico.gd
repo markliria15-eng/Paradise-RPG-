@@ -427,6 +427,8 @@ func _testar_jogo() -> void:
 	# --- morte com peso: corpo desliza e o drop pula (e no celular fraco, sem pulo) ---
 	await _testar_morte_com_peso(player)
 	_coletar_erros("morte com peso")
+	await _testar_abate_sem_clarao(player)
+	_coletar_erros("abate sem clarao")
 
 	# --- morte custa niveis (mesma conta do servidor) ---
 	var antes_morte := [player.get("level"), player.get("xp"), player.get("raw_ataque"), player.get("raw_defesa")]
@@ -793,6 +795,68 @@ func _testar_morte_com_peso(player: Node2D) -> void:
 	Atmosfera.qualidade = Atmosfera.Qualidade.BAIXA
 	var baixa := await _matar_javali_medindo(player)
 	_checar(baixa.y >= 0.0 and baixa.y < 1.0 and baixa.x < 1.0, "qualidade Baixa: morte como antes e drop sem pulo (deslize %.0f px, pulo %.0f px)" % [maxf(baixa.x, 0.0), maxf(baixa.y, 0.0)])
+	Atmosfera.qualidade = q0
+	HitFeedback.ativo = hf0
+
+
+# Abate (critica 2 dos jurados): sem clarao de tela inteira; brilho so no corpo que morre
+# e anel fino no mundo (Media/Alta); na qualidade Baixa so o brilho.
+func _abate_via_golpe(player: Node2D) -> Dictionary:
+	var world: Node = main.get("world")
+	var alvo: Node2D = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and not bool(e.get("boss")) and str(e.get("enemy_name")).contains("Javali") and int(e.get("vida")) > 0:
+			alvo = e
+			break
+	if alvo == null:
+		return {}
+	alvo.global_position = player.global_position + Vector2(56, 0)
+	await _esperar(0.05)
+	var antes := {}
+	for c in world.get_children():
+		antes[c] = true
+	alvo.call("receive_damage", 999999)
+	CombatJuice.on_enemy_hit(world, null, alvo, player.global_position, true)
+	var flash := 0.0
+	var aneis := 0
+	for c in world.get_children():
+		if c is Node2D and not antes.has(c):  # corpo solto da morte (com ou sem peso)
+			for s in c.get_children():
+				var m := (s as CanvasItem).material as ShaderMaterial if s is CanvasItem else null
+				if m != null and m.get_shader_parameter("flash") != null:
+					flash = maxf(flash, float(m.get_shader_parameter("flash")))
+		if c is Line2D and c.has_meta("hf_anel") and (c as Line2D).visible:
+			aneis += 1
+	var camada = world.get_meta("_hf_clarao") if world.has_meta("_hf_clarao") else null
+	var clarao := camada != null and is_instance_valid(camada) and (camada as CanvasLayer).visible
+	await _esperar(0.35)
+	var flash_depois := -1.0
+	for c in world.get_children():
+		if c is Node2D and not antes.has(c):  # corpo solto da morte (com ou sem peso)
+			for s in c.get_children():
+				var m := (s as CanvasItem).material as ShaderMaterial if s is CanvasItem else null
+				if m != null and m.get_shader_parameter("flash") != null:
+					flash_depois = maxf(flash_depois, float(m.get_shader_parameter("flash")))
+	return {"flash": flash, "flash_depois": flash_depois, "aneis": aneis, "clarao": clarao}
+
+
+func _testar_abate_sem_clarao(player: Node2D) -> void:
+	var q0: int = Atmosfera.qualidade
+	var hf0: bool = HitFeedback.ativo
+	HitFeedback.ativo = true
+	Atmosfera.qualidade = Atmosfera.Qualidade.ALTA
+	var a: Dictionary = await _abate_via_golpe(player)
+	if not _checar(not a.is_empty(), "abate: achou javali para matar"):
+		Atmosfera.qualidade = q0
+		HitFeedback.ativo = hf0
+		return
+	_checar(not bool(a["clarao"]) and float(a["flash"]) >= 0.9 and float(a["flash_depois"]) <= 0.01 and int(a["aneis"]) == 1,
+		"abate sem clarao de tela: corpo branco (%.2f, depois %.2f) e 1 anel no mundo (%d)" % [a["flash"], a["flash_depois"], a["aneis"]])
+	Atmosfera.qualidade = Atmosfera.Qualidade.BAIXA
+	var b: Dictionary = await _abate_via_golpe(player)
+	if not b.is_empty():
+		_checar(not bool(b["clarao"]) and float(b["flash"]) >= 0.9 and int(b["aneis"]) == 0,
+			"qualidade Baixa no abate: so o brilho no corpo (%.2f), sem anel (%d)" % [b["flash"], b["aneis"]])
 	Atmosfera.qualidade = q0
 	HitFeedback.ativo = hf0
 

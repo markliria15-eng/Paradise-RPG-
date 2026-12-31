@@ -37,9 +37,28 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [som] Ambiente: Eldoria sem o sino fixo de 392 Hz e sem estalo na emenda do loop (0,21 → 0,007 FS); floresta com rajadas nas copas, galho/pica-pau raro e pássaros perto/longe, uivo baixado; LUFS mantido. Nota 6,5. **feito (2)**
 - [ui] Atalhos de poção vazios escondidos (aparecem no editor do HUD ou com "Mostrar pocoes vazias", salvo no `hud_layout.json`); contorno preto nos números de vida, mana, XP e poções. Nota 6,0 (contorno quase não se vê; o tamanho da fonte é o problema). **feito (2)**
 
+## Feito no ciclo 5 (2026-12-31)
+
+- [mapas] **Buraco de Eldoria** (prioridade 1 do dono): Eldoria v2 só tem colisão pela lista `solids` de `data/eldoria_kit.json`, e o gerador bloqueava só a água do sul. A água ao norte, oeste e leste, fora da muralha, contava como chão livre e formava a ilha isolada. +3 retângulos (`[0,0,7200,480]`, `[0,480,560,4560]`, `[6640,480,560,4560]`) no JSON e na `walls()` do `tools/eldoria_v2/generate_eldoria_v2.py` (gerador NÃO rodado). `eldoria_kit.json` não está no manifesto de patches: só chega com build novo do cliente. Gráfico 8,0 (coerência). **feito (5)**
+- [qa] **Abates que não terminavam**: defeito do robô, não do jogo. Javalis e lobos do mapa entravam na arena, levavam os golpes (o ataque vai no inimigo mais próximo) e roubavam a ficha. `tests/robo_jogador.gd::_tirar_intrusos()` limpa 700 px em volta e o robô bate a 80% do alcance. Abates ~17 s/16 golpes → ~8 s/8 golpes. Vídeo 6,5 (processo). **feito (5)**
+- [vídeo] **Clarão de tela inteira desligado** (`HitFeedback.clarao_ligado = false`, função mantida). No abate: `brilho_abate(sprite)` 2–3 quadros no corpo que o jogador vê (`enemy.gd::_spawn_death_animation`) e `anel_impacto` fino no mundo, 1 por alvo (até 6 por quadro); qualidade Baixa só o brilho. Pico de brilho da tela +37,9% → +2,2%; HUD não pisca. +3 checagens no teste (72 OK). Vídeo 7,0 / gráfico 7,5. **feito (5)**
+- [gráfico] **Sombras do cenário** (tarefa nº 1 do diretor de fotografia, ciclo 4): `atmosfera.gd::_sombras_e_agua` troca a oval antiga de árvores/pedras/arbustos/tocos por um Sprite2D com `assets/shaders/sombra_cenario.gdshader` (contato alfa 0,58 + copa deslocada para baixo-direita alfa 0,35, cor 0,07/0,09/0,19), z −99, material próprio (não balança com o vento), copa a 15% à noite, só contato na Baixa; textura gerada uma vez por desenho (122 na floresta, ~94 ms na primeira entrada). Gráfico 7,0. **feito (5)**
+- Robô OK 27 / PROBLEMAS 0 (era 23/4); teste automático 72 OK; anti-trapaça ok; gravação 11 abates.
+
+## Crítica dos jurados no ciclo 5 (maior ganho para o próximo, em ordem)
+
+1. **(diretor de fotografia, tarefa nº 1)** Herói e javalis parecem adesivos sobre a terra (aos 21 s da gravação): agora que o cenário tem sombra fria, a sombra das unidades (ciclo 4) não aparece. Conferir se ela está sendo desenhada no depois; deixar elíptica fria com a mesma cor e alfa ~0,5 das sombras do cenário em herói, monstro, NPC e drop, encolhendo e clareando no pulo e na esquiva.
+2. [vídeo] **Abate múltiplo legível**: no giro com 6–7 mortes o branco vira uma nuvem creme única e os anéis empilhados viram um redemoinho por ~8 quadros sobre o herói e os números. Com 3+ mortes no quadro: 1 ou 2 anéis só, abaixo do herói, alfa ≤ 0,6; brilho escalonado 1 quadro por alvo e como tinta parcial. Aceite: herói e números visíveis em todo quadro do giro.
+3. [som] Golpe leve se afoga (6–8 dB acima do fundo; alvo 12 dB): ambiente em −22 S, baixar o bus 3 dB (−25) e mais 3 dB durante a luta. Abates empilhados: no máximo 2 sons de morte juntos, −3 dB por extra; M máx ≤ −10, pico luta × ambiente ≤ 11 LU. "Vácuo" de 19,5 a 21 s (M −28) antes do portal.
+4. [gráfico] Borda trilha/grama em polígono duro: faixa de transição com ruído, tufos, pedriscos e grama ressecada perto da trilha.
+5. [gráfico] Sombra da copa quase some no verde saturado e em Eldoria quase não aparece (ipê e postes "colados"); tochas não lançam luz quente no chão; raios da floresta são uma camada clara uniforme; sangue no chão em discos laranja iguais (carimbo).
+6. [vídeo] Morte com corpo e congelamento de 2–3 quadros no golpe que mata, escalando com o número de abates (limite ~5).
+
+Decisão para o dono (achada pelo robô): o ataque básico vai no inimigo **mais próximo**, não no alvo marcado; com 2–3 monstros juntos o jogador de celular troca de alvo sem querer (`_player_attack` / `main_combate`).
+
 ## Decisões do dono (2026-12-30 noite)
 
-- [mapas] **Prioridade 1 da equipe Mapas:** os pontos (2822, 426) e (68, 3497) de Eldoria, uma ilha de 7.650 células no anel de fora da cidade, **não são de propósito**: segundo o dono, é um buraco no mapa. Achar a causa (máscara andável, colisão dos muros ou `data/maps.json`) e corrigir só Eldoria, sem rodar gerador que sobrescreva chunks. Provar com o robô: os 2 ISOLADOS somem, ou ficam inalcançáveis com colisão de verdade.
+- [mapas] **feito (5)** **Prioridade 1 da equipe Mapas:** os pontos (2822, 426) e (68, 3497) de Eldoria, uma ilha de 7.650 células no anel de fora da cidade, **não são de propósito**: segundo o dono, é um buraco no mapa. Achar a causa (máscara andável, colisão dos muros ou `data/maps.json`) e corrigir só Eldoria, sem rodar gerador que sobrescreva chunks. Provar com o robô: os 2 ISOLADOS somem, ou ficam inalcançáveis com colisão de verdade.
 - [3d] Tripo assinado e herói já baixado pelo outro chat (branch `jogo-3d`). A tarefa 19 sai da empresa enquanto o dono não decidir que a empresa trabalha no 3D.
 - [cor] A revelação de filme continua sem aprovação: o dono não entendeu a prévia. Mostrar de novo com uma explicação simples antes de aplicar.
 

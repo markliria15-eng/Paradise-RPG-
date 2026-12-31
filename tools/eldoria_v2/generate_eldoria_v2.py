@@ -331,6 +331,13 @@ def walls() -> tuple[list[dict], list[list[float]]]:
         [0, LANDING[1] + 30, LANDING[0] + 30, WORLD[1] - LANDING[1]],
         [LANDING[2] - 30, LANDING[1] + 30, WORLD[0] - LANDING[2] + 30, WORLD[1] - LANDING[1]],
     ]
+    # agua ao norte, oeste e leste (fora da muralha): bloqueada tambem, senao o anel de agua
+    # vira uma ilha "andavel" separada da cidade
+    solids += [
+        [0, 0, WORLD[0], WALL_T],
+        [0, WALL_T, WALL_L, WALL_B - WALL_T],
+        [WALL_R, WALL_T, WORLD[0] - WALL_R, WALL_B - WALL_T],
+    ]
     return props, solids
 
 

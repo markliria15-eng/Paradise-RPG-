@@ -260,7 +260,7 @@ Quests ativas atuais:
 Parciais/em desenvolvimento:
 
 - Somente Eldoria e Floresta ficam como conteudo ativo de mapa neste momento; os demais IDs foram preservados como bases vazias para reconstrucao incremental.
-- Eldoria esta em base 9x9: os chunks externos formam o rio navegavel visualmente, mas bloqueado por colisao; o deck inferior central fica livre para servir de ponte/passagem ate o portal da Floresta.
+- Eldoria esta em base 9x9: os chunks externos formam o rio navegavel visualmente, mas bloqueado por colisao; o deck inferior central fica livre para servir de ponte/passagem ate o portal da Floresta. Desde 2026-12-31 (empresa ciclo 5) a agua ao norte, oeste e leste fora da muralha tambem tem colisao (3 retangulos em `solids` de `data/eldoria_kit.json`; antes era uma ilha andavel isolada).
 - Os 32 chunks que contem agua em Eldoria usam quatro quadros visuais animados, gerados a partir dos chunks atuais por `tools/generate_eldoria_water_frames.py` em `assets/maps/eldoria/water_frames/`. A animacao altera apenas as cores da agua; margens, muros, casas, deck, minimapa e colisoes continuam definidos pelos arquivos e codigo existentes. Se os chunks base forem redesenhados, executar novamente o gerador.
 - Eldoria tem marcadores internos nao visiveis para futuros NPCs em `scripts/main.gd`: `Arion, Mestre de Classes`, `Bakka, Ferreiro`, `Sarah, Curandeira` e `Borin, Mercador`. Eles ainda nao aparecem como NPCs no mapa ativo.
 - O kit ativo de Eldoria usa 14 casas separadas como `Sprite2D`: Mestre de Classes, Curandeira, Mercador, Ferreiro e dez casas de aldeao alternando os modelos A/B. Os PNGs ficam em `assets/maps/eldoria/houses/`; o posicionamento e as 211 formas de colisao ficam em `data/eldoria_house_kit.json`.

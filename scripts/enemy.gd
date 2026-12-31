@@ -997,6 +997,7 @@ func _spawn_death_animation(world: Node, frames: Array, dir: Vector2 = Vector2.Z
 	root.add_child(corpse)
 	world.add_child(root)
 	root.global_position = global_position
+	HitFeedback.brilho_abate(corpse)  # golpe que mata: branco 2-3 quadros no corpo que o jogador ve
 	# varias mortes no mesmo quadro (golpe em area): cada corpo seguinte comeca 40-70 ms depois,
 	# para nao cairem todos juntos num bolo (so com peso; na qualidade Baixa caem juntos)
 	var atraso := 0.0
