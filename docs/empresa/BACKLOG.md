@@ -37,6 +37,12 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [som] Ambiente: Eldoria sem o sino fixo de 392 Hz e sem estalo na emenda do loop (0,21 → 0,007 FS); floresta com rajadas nas copas, galho/pica-pau raro e pássaros perto/longe, uivo baixado; LUFS mantido. Nota 6,5. **feito (2)**
 - [ui] Atalhos de poção vazios escondidos (aparecem no editor do HUD ou com "Mostrar pocoes vazias", salvo no `hud_layout.json`); contorno preto nos números de vida, mana, XP e poções. Nota 6,0 (contorno quase não se vê; o tamanho da fonte é o problema). **feito (2)**
 
+## Decisões do dono (2026-12-30 noite)
+
+- [mapas] **Prioridade 1 da equipe Mapas:** os pontos (2822, 426) e (68, 3497) de Eldoria, uma ilha de 7.650 células no anel de fora da cidade, **não são de propósito**: segundo o dono, é um buraco no mapa. Achar a causa (máscara andável, colisão dos muros ou `data/maps.json`) e corrigir só Eldoria, sem rodar gerador que sobrescreva chunks. Provar com o robô: os 2 ISOLADOS somem, ou ficam inalcançáveis com colisão de verdade.
+- [3d] Tripo assinado e herói já baixado pelo outro chat (branch `jogo-3d`). A tarefa 19 sai da empresa enquanto o dono não decidir que a empresa trabalha no 3D.
+- [cor] A revelação de filme continua sem aprovação: o dono não entendeu a prévia. Mostrar de novo com uma explicação simples antes de aplicar.
+
 ## Feito no ciclo 4 (2026-12-30 noite)
 
 - [qa] Robô: a busca só passa para a célula vizinha se a reta entre os centros estiver livre (amostra 8 px, grade de "arestas sujas" montada uma vez por mapa); tempo do combate por `physics_frame`; travamento grava `obstaculos_perto` no JSON. O "travado" da floresta em (560, 5000) era a árvore `tree_small_c45` (545,7; 5029,5) entre as sondas, defeito do robô e não do mapa. OK 24/PROBLEMAS 3 → OK 25/PROBLEMAS 2 (sobram os 2 pontos isolados de Eldoria). Busca ~1,7× mais lenta, dentro do limite de 2×. **feito (4)**

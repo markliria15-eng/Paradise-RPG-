@@ -111,5 +111,5 @@ Ninguém trabalha "de preguiça". Toda entrega volta com antes e depois (quadros
 
 ## Pendências que dependem do dono
 
-- **Herói 3D:** o modelo já está no Tripo, com malha simplificada (11 mil faces) e esqueleto Mixamo. Baixar exige o plano pago. O dono disse que vai assinar; até lá a equipe Herói 3D não baixa nada.
+- **Herói 3D:** o dono assinou o Tripo (confirmado por ele em 2026-12-30). O chat "Atualização do RPG Paradise" já baixou o modelo (`heroi_tripo_knight.glb`, no computador do dono, sem animações; não versionar) e faz o jogo 3D na branch `jogo-3d` (ver `docs/jogo3d/CHATS.md`). A empresa continua no 2D da branch `empresa` até o dono decidir se ela passa para o 3D; ela não baixa nem versiona o modelo.
 - Arte nova pintada (chão de Eldoria, efeitos em folha de sprite, fonte própria): pode ser gerada pelo ChatGPT do dono, se ele estiver no computador, ou desenhada em código.
