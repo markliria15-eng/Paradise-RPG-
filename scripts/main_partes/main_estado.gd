@@ -376,6 +376,7 @@ var selected_npc: Npc
 var selected_portal: Area2D
 var portal_nodes: Array[Area2D] = []
 var current_target: Enemy
+const ALVO_FOLGA := 1.5  # o alvo marcado so e trocado quando passa de 1,5x o raio de mira (ou morre)
 var regen_timer := 0.0
 var current_map_size := DEFAULT_MAP_SIZE
 var touch_buttons: Array[Button] = []

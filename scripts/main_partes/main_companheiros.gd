@@ -602,7 +602,7 @@ func _player_attack(power: float, radius: float, skill_id: String) -> void:
 		var crit_mult := CombatSystem.roll_critical(0.10, 1.5)
 		crit = crit_mult > 1.0
 		multiplier *= crit_mult
-	var enemy := _get_closest_enemy_in_range(radius)
+	var enemy := _alvo_do_golpe(radius)
 	if enemy == null:
 		# golpe no vazio tambem risca o ar (o golpe aparece mesmo sem acertar)
 		if skill_id == "basic_attack" and player.class_name_selected != "Arqueiro":
@@ -661,7 +661,7 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 	var hits := 0
 	var center := player.global_position
 	if skill_id in ["arrow_rain", "fire_hurricane"]:
-		var target := _get_closest_enemy_in_range(_auto_target_radius())
+		var target := _alvo_do_golpe(_auto_target_radius())
 		if target != null:
 			if _is_point_in_safe_zone(target.global_position):
 				_flash_red("Nao pode atacar em zona segura")

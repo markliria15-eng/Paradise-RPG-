@@ -429,6 +429,8 @@ func _testar_jogo() -> void:
 	_coletar_erros("morte com peso")
 	await _testar_abate_sem_clarao(player)
 	_coletar_erros("abate sem clarao")
+	await _testar_alvo_marcado(player)
+	_coletar_erros("alvo marcado")
 
 	# --- morte custa niveis (mesma conta do servidor) ---
 	var antes_morte := [player.get("level"), player.get("xp"), player.get("raw_ataque"), player.get("raw_defesa")]
@@ -859,6 +861,37 @@ func _testar_abate_sem_clarao(player: Node2D) -> void:
 			"qualidade Baixa no abate: so o brilho no corpo (%.2f), sem anel (%d)" % [b["flash"], b["aneis"]])
 	Atmosfera.qualidade = q0
 	HitFeedback.ativo = hf0
+
+
+## Golpe no alvo marcado (dono, 2026-12-31): com outro monstro mais perto, o golpe e a mira
+## continuam no marcado; quando o marcado morre ou sai do raio, troca para o mais proximo.
+func _testar_alvo_marcado(player: Node2D) -> void:
+	var vivos: Array = []
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and not e.is_in_group("bosses") and int(e.get("vida")) > 0:
+			vivos.append(e)
+		if vivos.size() >= 2:
+			break
+	if not _checar(vivos.size() >= 2, "alvo marcado: achou 2 monstros"):
+		return
+	var a: Node2D = vivos[0]
+	var b: Node2D = vivos[1]
+	var pos_a := a.global_position
+	var pos_b := b.global_position
+	var raio: float = float(main.call("_auto_target_radius"))
+	a.global_position = player.global_position + Vector2(raio * 0.8, 0)
+	b.global_position = player.global_position + Vector2(-raio * 0.3, 0)
+	main.call("_set_current_target", a)
+	main.call("_update_current_target")
+	var mira_ok: bool = main.get("current_target") == a
+	var golpe_ok: bool = main.call("_alvo_do_golpe", raio) == a
+	a.global_position = player.global_position + Vector2(raio * 3.0, 0)
+	main.call("_update_current_target")
+	var troca_ok: bool = main.get("current_target") == b
+	_checar(mira_ok and golpe_ok and troca_ok, "alvo marcado: golpe vai no marcado com outro mais perto (mira %s, golpe %s) e troca quando ele se afasta (%s)" % [mira_ok, golpe_ok, troca_ok])
+	a.global_position = pos_a
+	b.global_position = pos_b
+	main.call("_set_current_target", null)
 
 
 func _testar_sistemico(player: Node2D) -> void:

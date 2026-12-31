@@ -35,6 +35,12 @@ var cores: Gradient
 var mapa_atual := ""
 var _modulador: CanvasModulate
 var _filtro: CanvasLayer
+## Revelacao de filme (assets/shaders/revelacao_filme.gdshader): curva de filme, contraste leve,
+## sombra fria, cantos escuros e grao, SEM tirar cor. Aprovada pelo dono em 2026-12-31.
+## Desliga nas configuracoes ("Revelacao de filme") e na qualidade Baixa; brilho so na Alta.
+var revelacao_ativa := true
+var _revelacao: CanvasLayer
+var _mat_revelacao: ShaderMaterial
 var _periodo := ""
 var _desvio_real := 0.0  # atalhos de teste no modo REAL somam horas aqui
 
@@ -55,6 +61,7 @@ func anexar(no_jogo: Node) -> void:
 	_modulador.name = "CicloDiaNoite"
 	no_jogo.add_child(_modulador)
 	_criar_filtro(no_jogo)
+	_criar_revelacao(no_jogo)
 	_aplicar()
 
 # Camada 1 na primeira posicao do no do jogo: desenha depois do mundo (camada 0) e antes da
@@ -83,6 +90,47 @@ func _criar_filtro(no_jogo: Node) -> void:
 	_filtro.add_child(r)
 	no_jogo.add_child(_filtro)
 	no_jogo.move_child(_filtro, 0)
+
+func _criar_revelacao(no_jogo: Node) -> void:
+	if _revelacao != null and is_instance_valid(_revelacao):
+		_revelacao.queue_free()
+	_revelacao = null
+	var cfg := ConfigFile.new()
+	if cfg.load(Atmosfera.CFG) == OK:
+		revelacao_ativa = bool(cfg.get_value("graficos", "revelacao", true))
+	var sh := load("res://assets/shaders/revelacao_filme.gdshader") as Shader
+	if sh == null:
+		return
+	_revelacao = CanvasLayer.new()
+	_revelacao.name = "RevelacaoFilme"
+	_revelacao.layer = 1
+	var r := ColorRect.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_mat_revelacao = ShaderMaterial.new()
+	_mat_revelacao.shader = sh
+	r.material = _mat_revelacao
+	_revelacao.add_child(r)
+	no_jogo.add_child(_revelacao)
+	no_jogo.move_child(_revelacao, 0)
+	if not Atmosfera.qualidade_mudou.is_connected(_ajustar_revelacao):
+		Atmosfera.qualidade_mudou.connect(_ajustar_revelacao)
+	_ajustar_revelacao(Atmosfera.qualidade)
+
+func _ajustar_revelacao(_nivel: int = 0) -> void:
+	if _revelacao == null or not is_instance_valid(_revelacao):
+		return
+	var q: int = Atmosfera.qualidade
+	_revelacao.visible = revelacao_ativa and q != Atmosfera.Qualidade.BAIXA
+	_mat_revelacao.set_shader_parameter("bloom", 0.22 if q == Atmosfera.Qualidade.ALTA else 0.0)
+
+func ligar_revelacao(ligado: bool) -> void:
+	revelacao_ativa = ligado
+	var cfg := ConfigFile.new()
+	cfg.load(Atmosfera.CFG)
+	cfg.set_value("graficos", "revelacao", ligado)
+	cfg.save(Atmosfera.CFG)
+	_ajustar_revelacao()
 
 func ligar_filtro(ligado: bool) -> void:
 	filtro_ativo = ligado

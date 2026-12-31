@@ -959,6 +959,13 @@ func show_settings() -> void:
 		)
 		row3.add_child(b)
 	row3.add_child(zoom_label)
+	var revelacao := CheckBox.new()
+	revelacao.text = "Revelacao de filme (cor de cinema: contraste leve, sombra fria, cantos escuros)"
+	revelacao.button_pressed = DayNightCycle.revelacao_ativa
+	revelacao.add_theme_font_size_override("font_size", 16)
+	revelacao.custom_minimum_size = Vector2(0, 44)
+	revelacao.toggled.connect(func(on: bool) -> void: DayNightCycle.ligar_revelacao(on))
+	box.add_child(revelacao)
 	box.add_child(main._panel_label("Qualidade grafica (Baixa: para celulares fracos; desliga efeitos pesados de luz, neblina e sombra).", 16, Color("#fff3cf")))
 	var row4 := HBoxContainer.new()
 	box.add_child(row4)

@@ -54,7 +54,11 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 5. [gráfico] Sombra da copa quase some no verde saturado e em Eldoria quase não aparece (ipê e postes "colados"); tochas não lançam luz quente no chão; raios da floresta são uma camada clara uniforme; sangue no chão em discos laranja iguais (carimbo).
 6. [vídeo] Morte com corpo e congelamento de 2–3 quadros no golpe que mata, escalando com o número de abates (limite ~5).
 
-Decisão para o dono (achada pelo robô): o ataque básico vai no inimigo **mais próximo**, não no alvo marcado; com 2–3 monstros juntos o jogador de celular troca de alvo sem querer (`_player_attack` / `main_combate`).
+## Decisões do dono (2026-12-31) e o que já foi feito com elas
+
+- [vídeo] **Golpe no alvo marcado** (dono escolheu): `main_combate.gd::_update_current_target` deixa o alvo preso enquanto vive e está a até 1,5× o raio de mira (`ALVO_FOLGA` em `main_estado.gd`); `_alvo_do_golpe(raio)` dá o golpe no marcado se ele está ao alcance, senão no mais próximo; usado no ataque básico e na mira da chuva de flechas/furacão de fogo. +2 checagens (74 OK); robô 27/0. **feito (5b)**. Falta: tocar no monstro para escolher o alvo no celular.
+- [cor] **Revelação de filme APROVADA** ("pode fazer o filme"): `assets/shaders/revelacao_filme.gdshader` num CanvasLayer abaixo da interface (`DayNightCycle._criar_revelacao`): curva com ombro, contraste +10%, sombras levemente frias, cantos −18%, grão fino 0,022, brilho leve só na Alta, desligada na Baixa e na opção "Revelação de filme" das configurações (`user://graficos.cfg`, `revelacao`). Saturação medida igual (0,570 → 0,570), brilho −1%. Não confundir com o filtro rejeitado de 2026-12-29 (`filtro_cor`, continua desligado). **feito (5b)**. Os jurados do próximo ciclo julgam; se baixar a nota de gráfico, desligar por padrão e perguntar ao dono.
+- [3d] **Conversar com o chat do 3D**: os dois chats não rodam juntos; a conversa é por `docs/empresa/CONVERSA_3D.md` (perguntas da Empresa na seção 1). Cada ciclo: ler `origin/jogo-3d:docs/empresa/CONVERSA_3D.md` (e `docs/jogo3d/`) e responder.
 
 ## Decisões do dono (2026-12-30 noite)
 

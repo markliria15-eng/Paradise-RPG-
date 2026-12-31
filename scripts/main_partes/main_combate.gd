@@ -100,7 +100,25 @@ func _update_current_target() -> void:
 		_set_current_target(null)
 		return
 	var target_radius := _auto_target_radius()
+	# alvo preso (pedido do dono, 2026-12-31): o marcado continua marcado enquanto vive e esta
+	# perto (folga de 1,5x o raio); so troca quando morre ou se afasta. Antes trocava todo quadro
+	# para o mais proximo e o golpe ia no monstro errado com 2-3 juntos.
+	if _alvo_marcado_valido(target_radius * ALVO_FOLGA):
+		return
 	_set_current_target(_get_closest_enemy_in_range(target_radius))
+
+func _alvo_marcado_valido(raio: float) -> bool:
+	if current_target == null or not is_instance_valid(current_target) or not current_target.is_inside_tree():
+		return false
+	if current_target.vida <= 0:
+		return false
+	return player.global_position.distance_to(current_target.global_position) <= raio
+
+## Quem leva o golpe: o alvo marcado, se estiver ao alcance do golpe; senao o mais proximo.
+func _alvo_do_golpe(raio: float) -> Enemy:
+	if _alvo_marcado_valido(raio):
+		return current_target
+	return _get_closest_enemy_in_range(raio)
 
 func _auto_target_radius() -> float:
 	match player.class_name_selected:
