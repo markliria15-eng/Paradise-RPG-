@@ -5,8 +5,14 @@ extends CharacterBody3D
 
 const MODELO_PAGO := "res://jogo3d/modelos_pagos/heroi_tripo_knight.glb"
 const ALTURA_HEROI := 1.8
+## Animacoes do Mixamo (FBX sem pele, X Bot). Ficam fora do Git, junto do modelo pago.
+const PASTA_ANIMACOES := "res://jogo3d/modelos_pagos/animacoes/"
+const ANIMACOES := {"parado": true, "andar": true, "correr": true, "golpe_espada": false}
+const VEL_ANDAR_ANIM := 1.45  ## m/s em que a animacao de andar foi feita (para o pe nao deslizar)
+const VEL_CORRER_ANIM := 4.6
 
-@export var velocidade: float = 4.5
+@export var velocidade: float = 4.5          ## correndo
+@export var velocidade_andar: float = 1.9    ## andando (Shift ou analogico pela metade)
 @export var aceleracao: float = 14.0
 ## Rota automatica para gravar video (liga com --demo ou ao gravar com --write-movie)
 @export var rota_demo: PackedVector3Array = PackedVector3Array()
@@ -17,6 +23,11 @@ var _demo := false
 var _rota_i := 0
 var _passo := 0.0
 var _mira := 0.0
+var _anim: AnimationPlayer
+var _anim_atual := ""
+var _golpe_ate := 0.0
+var _relogio := 0.0
+var _ultimo_ponto := -1
 
 
 func _ready() -> void:
@@ -60,8 +71,50 @@ func _carregar_modelo_pago() -> Node3D:
 		cena.scale = Vector3.ONE * s
 		cena.position = Vector3(-caixa.get_center().x * s, -caixa.position.y * s, -caixa.get_center().z * s)
 	usando_modelo_pago = true
+	_ligar_animacoes(cena)
 	print("[heroi_3d] modelo do Tripo carregado (altura original %.2f)" % caixa.size.y)
 	return raiz
+
+
+func _ligar_animacoes(cena: Node3D) -> void:
+	var lib := AnimationLibrary.new()
+	for nome in ANIMACOES:
+		var caminho: String = PASTA_ANIMACOES + nome + ".fbx"
+		if not ResourceLoader.exists(caminho):
+			continue
+		var ps := load(caminho) as PackedScene
+		if ps == null:
+			continue
+		var fonte := ps.instantiate()
+		var a := RetargetMixamo.converter(cena, fonte, ANIMACOES[nome])
+		fonte.free()
+		if a:
+			lib.add_animation(nome, a)
+	if lib.get_animation_list().is_empty():
+		print("[heroi_3d] sem animacoes do Mixamo em ", PASTA_ANIMACOES)
+		return
+	_anim = AnimationPlayer.new()
+	_anim.name = "Animacoes"
+	cena.add_child(_anim)
+	_anim.add_animation_library("", lib)
+	_tocar("parado", 0.0)
+	print("[heroi_3d] animacoes: ", lib.get_animation_list())
+
+
+func _tocar(nome: String, mistura := 0.2, velocidade_anim := 1.0) -> void:
+	if _anim == null or not _anim.has_animation(nome):
+		return
+	_anim.speed_scale = velocidade_anim
+	if _anim_atual != nome:
+		_anim.play(nome, mistura)
+		_anim_atual = nome
+
+
+func golpear() -> void:
+	if _anim and _anim.has_animation("golpe_espada") and _relogio >= _golpe_ate:
+		_anim_atual = ""
+		_tocar("golpe_espada", 0.1, 1.15)
+		_golpe_ate = _relogio + _anim.get_animation("golpe_espada").length / 1.15 - 0.15
 
 
 func _caixa(no: Node) -> AABB:
@@ -193,12 +246,24 @@ func _entrada() -> Vector2:
 		var d := Vector2(alvo.x - global_position.x, alvo.z - global_position.z)
 		if d.length() < 0.6:
 			_rota_i += 1
-		v = d.normalized() * (0.75 if _rota_i % 3 == 2 else 1.0)
+			if _rota_i % 5 == 2:
+				golpear()
+		if _relogio < _golpe_ate:
+			return Vector2.ZERO
+		# trechos andando e trechos correndo
+		v = d.normalized() * (0.4 if _rota_i % 4 == 1 else 1.0)
+	if Input.is_key_pressed(KEY_SHIFT):
+		v *= velocidade_andar / velocidade
 	return v.limit_length(1.0)
 
 
 func _physics_process(delta: float) -> void:
+	_relogio += delta
+	if (InputMap.has_action("attack") and Input.is_action_just_pressed("attack")) or Input.is_key_pressed(KEY_SPACE):
+		golpear()
 	var e := _entrada()
+	if _relogio < _golpe_ate:
+		e = Vector2.ZERO
 	var desejada := Vector3(e.x, 0.0, e.y) * velocidade
 	var h := Vector3(velocity.x, 0, velocity.z).move_toward(desejada, aceleracao * delta)
 	velocity.x = h.x
@@ -212,6 +277,16 @@ func _physics_process(delta: float) -> void:
 	if rapidez > 0.2:
 		_mira = lerp_angle(_mira, atan2(velocity.x, velocity.z), 1.0 - exp(-12.0 * delta))
 	modelo.rotation.y = _mira
+	if _anim:
+		if _relogio < _golpe_ate:
+			pass
+		elif rapidez < 0.25:
+			_tocar("parado", 0.25)
+		elif rapidez < 3.0:
+			_tocar("andar", 0.2, clampf(rapidez / VEL_ANDAR_ANIM, 0.6, 1.8))
+		else:
+			_tocar("correr", 0.2, clampf(rapidez / VEL_CORRER_ANIM, 0.7, 1.4))
+		return
 	# balanco simples de passo enquanto nao ha animacao
 	_passo += delta * rapidez * 2.2
 	var forca := clampf(rapidez / velocidade, 0.0, 1.0)

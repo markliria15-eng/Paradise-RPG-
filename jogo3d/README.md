@@ -23,6 +23,9 @@ O jogo 2D não foi tocado: a cena principal (`client/scenes/mmo_launcher.tscn` �
 
 ## Pasta `modelos_pagos/`
 Fica fora do Git (`.gitignore`): o repositório é público e os modelos do Tripo são pagos.
+- `heroi_tripo_knight.glb`: herói do Tripo (esqueleto Mixamo de 65 ossos, pose A).
+- `animacoes/parado.fbx`, `andar.fbx`, `correr.fbx`, `golpe_espada.fbx`: Mixamo (conta do Mark), FBX sem pele no X Bot, 30 fps, andar/correr "no lugar". A licença do Mixamo permite usar no jogo, mas não redistribuir os arquivos soltos: por isso ficam fora do Git.
+- `scripts/retarget_mixamo.gd` converte as animações para o esqueleto do Tripo quando o herói carrega (giro de cada osso no espaço do mundo + correção pose A → pose T) e o `heroi_3d.gd` troca parado/andar/correr pela velocidade e golpeia com Espaço ou a tecla 1. Shift anda devagar.
 
 ## Medidas (2026-12-30, gravação 1280×720)
 - Grama medida na tela: média `#53611c` (alvo `#485818`…`#687828`). Praça `#827874` (alvo `#786868`/`#887878`).
