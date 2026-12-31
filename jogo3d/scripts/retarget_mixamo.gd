@@ -30,9 +30,19 @@ static func _transform_ate(n: Node, raiz: Node) -> Transform3D:
 	return t
 
 
-static func _primeiro_filho(sk: Skeleton3D, i: int) -> int:
+## Filho que da a direcao do osso. A mao tem 5 dedos e o peito tem pescoco e ombros:
+## nesses casos usa o dedo do meio e o pescoco (antes a mao ficava sem correcao e o punho dobrava).
+static func _filho_guia(sk: Skeleton3D, i: int) -> int:
 	var filhos := sk.get_bone_children(i)
-	return filhos[0] if filhos.size() > 0 else -1
+	if filhos.size() == 0:
+		return -1
+	if filhos.size() == 1:
+		return filhos[0]
+	for preferido in ["Middle1", "Neck", "Spine"]:
+		for f in filhos:
+			if sk.get_bone_name(f).ends_with(preferido):
+				return f
+	return -1
 
 
 ## modelo: raiz da cena do heroi (o no instanciado do GLB). fonte: cena do FBX do Mixamo instanciada.
@@ -74,9 +84,9 @@ static func converter(modelo: Node, fonte: Node, repetir: bool) -> Animation:
 	var corr := []
 	for i in n:
 		var c := Quaternion.IDENTITY
-		var f := _primeiro_filho(sk_t, i)
+		var f := _filho_guia(sk_t, i)
 		var si := mapa[i]
-		if f >= 0 and si >= 0 and sk_t.get_bone_children(i).size() == 1:
+		if f >= 0 and si >= 0:
 			var sf := mapa[f]
 			if sf >= 0:
 				var dt: Vector3 = (pt[f] - pt[i])
