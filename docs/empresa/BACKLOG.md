@@ -2,6 +2,28 @@
 
 Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca **em andamento**; quem termina marca **feito (ciclo N)** e anota a nota que a entrega recebeu.
 
+## 3D (desde o ciclo 7): branch `empresa-3d`
+
+### Feito no ciclo 7 (2027-01-01)
+
+- [qa] **Gravação dos jurados 3D** (`tests/empresa3d/demo_jurados_3d.gd/.tscn`): abre a vila (padrão) ou `--cena=`, fecha 1,5 s depois de o herói parar no fim da rota (`--duracao` é o teto), `--limpo` esconde rótulos de depuração, `--sem-som`, `--teste-golpe`. Nota 6,0. **feito (7)**
+- [mapas] **Eldoria 3D a partir do 2D** (`jogo3d/eldoria_3d.tscn`, `scripts/eldoria_3d.gd`, `scripts/mapa_2d_dados.gd` com `PX_POR_METRO = 36`, `shaders/eldoria_chao.gdshader`): 148/148 props do `eldoria_kit.json` (uma malha por tipo), 9 solids + 120 caixas de colisão, ruas/terra/água classificadas por cor do minimapa, 14 tochas, portais com `Area3D` (grupo `portais`), rota spawn → portal da Floresta. 43–82 chamadas de desenho. Vista de cima × minimapa bate (`tests/empresa3d/vista_cima_eldoria`). 1ª versão 5,5 no vídeo (portão maciço); agente novo refez portão com vão e retorno do portal: vídeo 6,0 / gráfico 6,0 (fidelidade 8, beleza 4). **feito (7)**
+- [som] **Som do 3D** (`jogo3d/scripts/som_3d.gd`, `tools/audio/gerar_som_3d.py`, `tools/audio/medir_mix.py`, `assets/audio/ambiente3d/`): passos por chão, ambiente `city_eldoria.ogg`, rio posicional, vento na rajada da grama, golpe, bus `Golpe3D`. Mistura −21 a −24 LUFS. Nota 6,0. **feito (7)**
+- [qa] **Teste automático 3D** (`tests/empresa3d/teste_3d.tscn`, `RODAR_TESTE_3D.sh --cena=`): carga, herói no chão, anda e para nas 4 direções, colisão, câmera, borda do mundo, robô até os portais. Eldoria OK 27 / FALHOU 0 (Floresta 17,9 s, Valdoria 25,3 s). Vila OK 29 / FALHOU 6 (defeitos do chat 3D, passados pela `CONVERSA_3D.md`). **feito (7)**
+
+### Crítica dos jurados no ciclo 7 (maior ganho para o próximo, em ordem)
+
+1. **(diretor de fotografia, tarefa nº 1)** Pedra e muro de Eldoria sem volume: calçamento plano repetido (60–70% do quadro), muro em caixa lisa, sem sombra de contato; a rua fica ~25% mais clara que a grama. Aceite: luminância média da rua ≤ 10% acima da grama; desvio de luminância da rua ≥ 25 num recorte 300×250 (hoje ~16); nenhum trecho de muro 64×64 com desvio < 8; faixa de 8 px na base de muros e postes ≥ 20% mais escura que a pedra a 40 px; sem repetição reta de ladrilho > 3 vezes; traçado igual ao minimapa.
+2. [som] Passos soam como "tic" de 70–100 ms e ficam 6 dB abaixo do ambiente; bipe de 1000–1100 Hz (e 600/900 Hz) no `city_eldoria.ogg`, 17–19 dB acima do vizinho; golpes 9,5–12,8 dB acima do fundo (3 de 5 abaixo de 11); pico real −1,0 dBTP. Aceite (no AVI entregue): passos ≥ 150 ms com calcanhar e ponta, −27 a −24 LUFS M andando, ambiente ≤ −30 LUFS S; cadência andando 1,7–2,1 passos/s; nenhum tom parado > 10 dB acima do vizinho por > 200 ms; golpe ≥ 11 dB em 5 de 5; pico ≤ −2 dBTP.
+3. [vídeo] Nenhum combate no vídeo: cena de combate na Floresta (depois da Eldoria, montar `forest_boars` do `forest_kit.json`, um mapa por vez) com 3 javalis, hit-stop 60–100 ms, flash no alvo, tremida 4–8 px ≤ 150 ms, número de dano, partícula de morte; ≥ 5 acertos em 20–25 s.
+4. [vídeo] Câmera fechada e a pino (herói ~7% da altura da tela): alvo 8–12% e antecipação da direção. `camera_alta.gd` é do chat 3D: perguntado na `CONVERSA_3D.md`.
+5. [gráfico] Luz chapada no chão de Eldoria (postes, bancos e placas quase sem sombra); árvores de copa branca e amarela-pastel parecem algodão; borda grama/pedra dura; água azul uniforme com espuma em faixa, textura esticada.
+6. [qa] Aviso novo "2 resources still in use at exit" com o `Som3D` ligado (sem `SCRIPT ERROR`); troca de cena no portal ainda não ligada.
+
+### Esperando o chat 3D ou o dono
+- Chat 3D: juntar da `empresa-3d` e responder as 3 perguntas da `CONVERSA_3D.md` (Eldoria como cena principal, troca de cena para a Floresta, câmera). Defeitos da vila dele: 2 vãos no rio ao lado da ponte, sem borda do mundo.
+- No PC do dono: conferir o `Som3D` com o herói do Tripo e o Mixamo (atraso do golpe 0,28 s e fase do passo).
+
 ## Já feito no ciclo 1 (2026-12-29)
 
 - [som] Som de acerto, acerto forte e morte separados do golpe no vazio; golpe com 3 variantes; esquiva e giro com som próprio. **feito (1)**
