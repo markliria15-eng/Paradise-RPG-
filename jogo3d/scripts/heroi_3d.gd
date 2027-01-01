@@ -4,6 +4,7 @@ extends CharacterBody3D
 ## senao usa uma capsula provisoria com capuz azul-petroleo e cachecol vermelho.
 
 const MODELO_PAGO := "res://jogo3d/modelos_pagos/heroi_tripo_knight.glb"
+const SHADER_HEROI := preload("res://jogo3d/shaders/heroi_pele.gdshader")
 const ALTURA_HEROI := 1.8
 ## Animacoes do Mixamo (FBX sem pele, X Bot). Ficam fora do Git, junto do modelo pago.
 const PASTA_ANIMACOES := "res://jogo3d/modelos_pagos/animacoes/"
@@ -71,9 +72,32 @@ func _carregar_modelo_pago() -> Node3D:
 		cena.scale = Vector3.ONE * s
 		cena.position = Vector3(-caixa.get_center().x * s, -caixa.position.y * s, -caixa.get_center().z * s)
 	usando_modelo_pago = true
+	_consertar_materiais(cena)
 	_ligar_animacoes(cena)
 	print("[heroi_3d] modelo do Tripo carregado (altura original %.2f)" % caixa.size.y)
 	return raiz
+
+
+## Troca o material do Tripo por `heroi_pele.gdshader`: o mapa de relevo (normal map) do Tripo
+## nao casa com as tangentes do modelo (o rosto ficava dividido em duas metades e a boca manchada)
+## e a rugosidade deixava a pele com brilho de plastico. Da camera alta o relevo da armadura quase
+## nao aparece, e sao duas texturas em vez de tres para o celular.
+func _consertar_materiais(cena: Node) -> void:
+	var pilha: Array = [cena]
+	while not pilha.is_empty():
+		var n: Node = pilha.pop_back()
+		pilha.append_array(n.get_children())
+		if not (n is MeshInstance3D):
+			continue
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_active_material(i) as BaseMaterial3D
+			if m and m.albedo_texture:
+				var novo := ShaderMaterial.new()
+				novo.shader = SHADER_HEROI
+				novo.set_shader_parameter("textura_cor", m.albedo_texture)
+				novo.set_shader_parameter("textura_metal_rugosidade", m.roughness_texture if m.roughness_texture else m.metallic_texture)
+				mi.set_surface_override_material(i, novo)
 
 
 func _ligar_animacoes(cena: Node3D) -> void:
