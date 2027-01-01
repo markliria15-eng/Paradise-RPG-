@@ -95,9 +95,13 @@ var _malhas: Dictionary = {}          ## tipo -> Dictionary do construtor (uma v
 var _contagem: Dictionary = {}        ## tipo -> quantos viraram 3D
 var _luzes: Array = []
 var _mat_grama: ShaderMaterial
+var _mat_portao: ShaderMaterial
 var _mats_folhas: Array = []
 var _rotulo_fps: Label
 var _rotulo_info: Label
+var _veu: ColorRect                   ## brilho suave de tela ao entrar num portal
+var _tween_portal: Tween
+var _tween_pulso: Tween
 var _t_fps := 0.0
 var _tempo := 0.0
 var _amostras_fps: Array = []
@@ -176,6 +180,8 @@ func _process(delta: float) -> void:
 		VilaCasas.material_cor().set_shader_parameter("pos_heroi", p)
 		if _mat_grama:
 			_mat_grama.set_shader_parameter("pos_heroi", p)
+		if _mat_portao:
+			_mat_portao.set_shader_parameter("pos_heroi", p)
 		for m in _mats_folhas:
 			m.set_shader_parameter("pos_heroi", p)
 		if _rotulo_info:
@@ -487,36 +493,99 @@ func _m_torre(_tipo: String, prop: Dictionary) -> Dictionary:
 	return {"pecas": [_peca(j)], "colisao": [[Vector3(r * 1.6, 6, r * 1.6), Vector3(0, 3, 0)]]}
 
 
+## Portao da muralha sul: duas torres quadradas, vao de passagem aberto para o ceu (o heroi aparece
+## dentro dele vindo da camera alta), arco chanfrado com lintel na frente e atras, portas de madeira
+## abertas para fora e estandartes com haste. Vao visual 3,6 m alinhado com o vao da colisao do 2D
+## (solids do sul abertos entre x 3539 e 3658 px = 3,3 m) e com a ponte. Material proprio com o mesmo
+## shader da vila (vila_cor), mas com raio de abertura maior: o que fica entre a camera e o heroi vira pontilhado.
 func _m_portao(_tipo: String, prop: Dictionary) -> Dictionary:
 	var w := Mapa2DDados.px(Mapa2DDados.rect_sprite_px(prop).size.x)
 	var fundo := ESPESSURA_MURO_H + 1.0
-	var vao := 4.0
+	var vao := 3.6
 	var lado_w := (w - vao) * 0.5
 	var alt := ALTURA_MURO + 3.2
+	var livre := 3.4                       # altura livre no meio do arco
+	var topo_lintel := ALTURA_MURO + 0.5
+	var prof_lintel := 0.9
 	var j := VilaCasas.Juntador.new()
 	var caixas: Array = []
 	for s in [-1.0, 1.0]:
 		var cx: float = s * (vao * 0.5 + lado_w * 0.5)
+		# torre quadrada de cada lado
 		j.caixa(Vector3(lado_w + 0.3, 0.9, fundo + 0.3), Vector3(cx, 0.45, 0), PEDRA_ESCURA)
 		j.caixa(Vector3(lado_w, alt - 0.9, fundo), Vector3(cx, 0.9 + (alt - 0.9) * 0.5, 0), PEDRA)
-		j.caixa(Vector3(lado_w + 0.2, 0.25, fundo + 0.2), Vector3(cx, alt, 0), PEDRA_2)
-		var n := 3
-		for k in n:
+		j.caixa(Vector3(lado_w + 0.02, 0.16, fundo + 0.06), Vector3(cx, 2.2, 0), PEDRA_2)
+		j.caixa(Vector3(lado_w + 0.3, 0.3, fundo + 0.3), Vector3(cx, alt, 0), PEDRA_2)
+		for k in 3:
 			for lz in [-1.0, 1.0]:
-				j.caixa(Vector3(0.8, 0.9, 0.6), Vector3(cx - lado_w * 0.5 + (k + 0.5) * lado_w / n, alt + 0.55, lz * (fundo * 0.5 - 0.3)), PEDRA_2)
-		j.caixa(Vector3(0.3, 1.0, 0.1), Vector3(cx, alt - 2.0, fundo * 0.5 + 0.02), FERRO)
-		# tocha/bandeira de cada lado da passagem
-		j.caixa(Vector3(1.2, 2.2, 0.06), Vector3(cx, alt - 2.4, fundo * 0.5 + 0.06), Color("#6a2a24"))
+				j.caixa(Vector3(0.8, 0.9, 0.6), Vector3(cx - lado_w * 0.5 + (k + 0.5) * lado_w / 3.0, alt + 0.6, lz * (fundo * 0.5 - 0.2)), PEDRA_2)
+		j.caixa(Vector3(0.6, 0.9, 0.8), Vector3(cx + s * (lado_w * 0.5 - 0.2), alt + 0.6, 0), PEDRA_2)
+		# quinas de pedra clara (silhueta das torres contra o vao)
+		for qx in [cx - lado_w * 0.5, cx + lado_w * 0.5]:
+			for qy in 5:
+				j.caixa(Vector3(0.5 if qy % 2 == 0 else 0.35, 0.5, 0.08), Vector3(qx - signf(qx - cx) * 0.2, 1.2 + qy * 1.05, fundo * 0.5 + 0.03), PEDRA_CLARA)
+		# seteira
+		j.caixa(Vector3(0.25, 1.0, 0.1), Vector3(cx - s * 0.6, alt - 1.8, fundo * 0.5 + 0.03), FERRO)
+		# estandarte: haste de madeira, pano com borda dourada e ponta em V (nada de retangulo chapado)
+		var bx: float = cx + s * 0.9
+		var bz := fundo * 0.5 + 0.12
+		j.caixa(Vector3(1.5, 0.12, 0.12), Vector3(bx, alt - 0.55, bz), MADEIRA)
+		for e in [-1.0, 1.0]:
+			j.esfera(0.1, Vector3.ONE, Vector3(bx + e * 0.78, alt - 0.55, bz), Color("#a08444"))
+		var pano := Color("#2e4660")
+		j.caixa(Vector3(1.1, 2.0, 0.05), Vector3(bx, alt - 1.6, bz + 0.02), pano)
+		j.prisma(Vector3(0.55, 0.5, 0.05), Vector3(bx - 0.275, alt - 2.85, bz + 0.02), pano, Basis(Vector3.RIGHT, PI))
+		j.prisma(Vector3(0.55, 0.5, 0.05), Vector3(bx + 0.275, alt - 2.85, bz + 0.02), pano, Basis(Vector3.RIGHT, PI))
+		for e in [-1.0, 1.0]:
+			j.caixa(Vector3(0.07, 2.0, 0.07), Vector3(bx + e * 0.52, alt - 1.6, bz + 0.04), Color("#a08444"))
+		j.caixa(Vector3(1.1, 0.08, 0.07), Vector3(bx, alt - 0.68, bz + 0.04), Color("#a08444"))
+		j.caixa(Vector3(0.36, 0.36, 0.06), Vector3(bx, alt - 1.5, bz + 0.05), Color("#c0a050"), Basis(Vector3.FORWARD, PI * 0.25))
+		# porta de madeira aberta para fora (dobradica na beira do vao), tabuas e cintas de ferro
+		var giro := Basis(Vector3.UP, -s * deg_to_rad(18.0))
+		var dir: Vector3 = giro * Vector3(s, 0, 0)
+		var dobradica := Vector3(s * (vao * 0.5 - 0.05), 0, fundo * 0.5 + 0.1)
+		var larg_porta := vao * 0.5
+		var alt_porta := livre - 0.2
+		for k in 4:
+			var c: Vector3 = dobradica + dir * (larg_porta * (k + 0.5) / 4.0) + Vector3(0, alt_porta * 0.5, 0)
+			j.caixa(Vector3(larg_porta / 4.0 - 0.02, alt_porta - (0.1 if k % 2 else 0.0), 0.14), c, MADEIRA_CLARA if k % 2 else MADEIRA, giro)
+		for y in [0.6, alt_porta - 0.6]:
+			j.caixa(Vector3(larg_porta, 0.14, 0.05), dobradica + dir * (larg_porta * 0.5) + Vector3(0, y, 0) + giro * Vector3(0, 0, 0.09), FERRO, giro)
+		j.cilindro(0.1, 0.1, 0.04, dobradica + dir * (larg_porta * 0.8) + Vector3(0, 1.3, 0) + giro * Vector3(0, 0, 0.1), FERRO, 8, giro * Basis(Vector3.RIGHT, PI * 0.5))
 		caixas.append([Vector3(lado_w, 6, fundo), Vector3(cx, 3, 0)])
-	# arco sobre a passagem (o heroi passa por baixo) e grade levantada
-	j.caixa(Vector3(vao + 0.4, 1.6, fundo), Vector3(0, ALTURA_MURO + 0.6, 0), PEDRA_2)
-	j.prisma(Vector3(vao, 0.9, fundo), Vector3(0, ALTURA_MURO - 0.65, 0), PEDRA_2, Basis(Vector3.RIGHT, PI))
-	for k in 6:
-		j.caixa(Vector3(0.08, 1.0, 0.08), Vector3(-vao * 0.5 + 0.3 + k * (vao - 0.6) / 5.0, ALTURA_MURO - 0.6, fundo * 0.5 - 0.3), FERRO)
-	j.caixa(Vector3(vao + 0.6, 0.3, 0.3), Vector3(0, ALTURA_MURO + 1.6, fundo * 0.5 + 0.1), MADEIRA)
+	# lintel na frente e atras do vao (o meio fica aberto para o ceu: da camera alta o heroi aparece la dentro)
+	for lz in [-1.0, 1.0]:
+		var z: float = lz * (fundo * 0.5 - prof_lintel * 0.5)
+		j.caixa(Vector3(vao + 0.1, topo_lintel - livre, prof_lintel), Vector3(0, (topo_lintel + livre) * 0.5, z), PEDRA_2)
+		for k in 5:
+			j.caixa(Vector3(0.62, 0.7, 0.55), Vector3(-vao * 0.5 + (k + 0.5) * vao / 5.0, topo_lintel + 0.35, z), PEDRA_2 if k % 2 else PEDRA)
+		# cantos do arco chanfrados (triangulos retos) e aduelas claras
+		for s in [-1.0, 1.0]:
+			var pm := PrismMesh.new()
+			pm.left_to_right = 0.0 if s < 0 else 1.0
+			pm.size = Vector3(0.75, 0.75, prof_lintel)
+			j.por(pm, Transform3D(Basis(Vector3.RIGHT, PI), Vector3(s * (vao * 0.5 - 0.375), livre - 0.375, z)), PEDRA_2)
+		for k in 5:
+			var t := (k + 0.5) / 5.0
+			j.caixa(Vector3(0.5, 0.16, 0.04), Vector3(-vao * 0.5 + 0.9 + t * (vao - 1.8), livre + 0.1, z + lz * (prof_lintel * 0.5 + 0.01)), PEDRA_CLARA)
+		j.caixa(Vector3(0.5, 0.75, 0.1), Vector3(0, livre + 0.32, z + lz * (prof_lintel * 0.5 + 0.03)), PEDRA_CLARA)  # fecho do arco
+	# grade levantada: so os dentes aparecem sob o lintel da frente
+	for k in 7:
+		j.caixa(Vector3(0.07, 0.4, 0.07), Vector3(-vao * 0.5 + 0.3 + k * (vao - 0.6) / 6.0, livre - 0.15, fundo * 0.5 - prof_lintel - 0.08), FERRO)
 	# chao de pedra da passagem
 	j.caixa(Vector3(vao, 0.04, fundo + 0.6), Vector3(0, 0.02, 0), PEDRA_CLARA)
-	return {"pecas": [_peca(j)], "colisao": caixas}
+	for k in 6:
+		j.caixa(Vector3(vao - 0.2, 0.02, 0.06), Vector3(0, 0.05, -fundo * 0.5 + (k + 0.5) * fundo / 6.0), PEDRA)
+	return {"pecas": [[j.malha(), _material_portao(), true]], "colisao": caixas}
+
+
+## Mesmo shader da vila (vila_cor), instancia propria com raio de abertura maior que o das casas.
+func _material_portao() -> ShaderMaterial:
+	if _mat_portao == null:
+		_mat_portao = ShaderMaterial.new()
+		_mat_portao.shader = VilaCasas.material_cor().shader
+		_mat_portao.set_shader_parameter("raio_abrir", 2.8)
+	return _mat_portao
 
 
 func _m_ponte(_tipo: String, prop: Dictionary) -> Dictionary:
@@ -1005,6 +1074,12 @@ func _criar_portais() -> void:
 		area.add_child(col)
 		area.set_meta("destino", p["target"])
 		area.set_meta("rotulo", p["label"])
+		area.set_meta("anel", anel)
+		area.set_meta("arco", arco)
+		area.set_meta("luz", luz)
+		area.set_meta("mat", mat)
+		area.set_meta("energia", mat.emission_energy_multiplier)
+		area.set_meta("energia_luz", luz.light_energy)
 		area.add_to_group("portais")  ## o robo do teste 3D acha os portais por este grupo
 		area.body_entered.connect(_no_portal.bind(area))
 		raiz.add_child(area)
@@ -1015,8 +1090,40 @@ func _no_portal(corpo: Node3D, area: Area3D) -> void:
 		return
 	_portal_destino = "%s (%s)" % [area.get_meta("rotulo"), area.get_meta("destino")]
 	print("[eldoria_3d] heroi entrou no portal: ", _portal_destino, " (troca de cena ainda nao ligada)")
+	_efeito_portal(area)
 	if "rota_demo" in heroi and str(area.get_meta("destino")) == "forest_boars":
 		heroi.rota_demo = PackedVector3Array([area.global_position]) # fica no portal
+
+
+## Retorno ao entrar no portal: brilho suave na tela (sobe e some em 0,45 s, alfa max 0,22, sem clarao)
+## e o anel/arco do portal pulsando 2 vezes (2,2 Hz, curva seno: nada de estrobo).
+func _efeito_portal(area: Area3D) -> void:
+	for t in [_tween_portal, _tween_pulso]:
+		if t and t.is_valid():
+			t.kill()
+	var anel: Node3D = area.get_meta("anel")
+	var arco: Node3D = area.get_meta("arco")
+	var luz: OmniLight3D = area.get_meta("luz")
+	var mat: StandardMaterial3D = area.get_meta("mat")
+	var e0: float = area.get_meta("energia")
+	var l0: float = area.get_meta("energia_luz")
+	var tw := create_tween()
+	_tween_portal = tw
+	if _veu:
+		_veu.color = Color(mat.albedo_color, 0.0)
+		tw.tween_property(_veu, "color:a", 0.22, 0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_veu, "color:a", 0.0, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	var pulso := create_tween().set_loops(2)
+	_tween_pulso = pulso
+	pulso.set_parallel(true)
+	pulso.tween_property(anel, "scale", Vector3(1.22, 0.1, 1.22), 0.22).set_trans(Tween.TRANS_SINE)
+	pulso.tween_property(arco, "scale", Vector3(1.1, 1.1, 1.48), 0.22).set_trans(Tween.TRANS_SINE)
+	pulso.tween_property(mat, "emission_energy_multiplier", e0 * 2.0, 0.22).set_trans(Tween.TRANS_SINE)
+	pulso.tween_property(luz, "light_energy", l0 * 2.0, 0.22).set_trans(Tween.TRANS_SINE)
+	pulso.chain().tween_property(anel, "scale", Vector3(1, 0.1, 1), 0.23).set_trans(Tween.TRANS_SINE)
+	pulso.tween_property(arco, "scale", Vector3(1, 1, 1.35), 0.23).set_trans(Tween.TRANS_SINE)
+	pulso.tween_property(mat, "emission_energy_multiplier", e0, 0.23).set_trans(Tween.TRANS_SINE)
+	pulso.tween_property(luz, "light_energy", l0, 0.23).set_trans(Tween.TRANS_SINE)
 
 
 func _criar_npcs() -> void:
@@ -1125,6 +1232,12 @@ func _criar_grama() -> void:
 func _criar_hud() -> void:
 	var camada := CanvasLayer.new()
 	add_child(camada)
+	_veu = ColorRect.new()
+	_veu.name = "BrilhoPortal"
+	_veu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_veu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_veu.color = Color(1, 1, 1, 0)
+	camada.add_child(_veu)
 	_rotulo_fps = Label.new()
 	_rotulo_fps.position = Vector2(12, 8)
 	_rotulo_fps.add_theme_font_size_override("font_size", 16)
