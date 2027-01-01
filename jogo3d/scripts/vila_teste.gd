@@ -23,6 +23,7 @@ const PONTE_MEIA_LARGURA := 1.1
 
 var mat_grama: ShaderMaterial
 var mats_folhas: Array = []
+var _pas_moinho: Node3D
 var heroi: Node3D
 var _rng := RandomNumberGenerator.new()
 var _livres: Array = []   ## [Vector2 centro, raio] onde nao nasce grama
@@ -47,24 +48,29 @@ func _ready() -> void:
 	_criar_banco(Vector3(-4.3, 0, 1.8), 75.0)
 	_criar_rio()
 	_criar_ponte()
+	_criar_vila()
 	_criar_arvores()
 	_criar_pedras()
 	_criar_grama()
 	_criar_hud()
 	if heroi and "rota_demo" in heroi:
 		heroi.rota_demo = PackedVector3Array([
-			Vector3(0, 0, 3.5), Vector3(4, 0, -3), Vector3(PONTE_X, 0, -5.4), Vector3(PONTE_X, 0, -12.6),
-			Vector3(6, 0, -15), Vector3(-1, 0, -15.5), Vector3(PONTE_X, 0, -12.6), Vector3(PONTE_X, 0, -5.4),
-			Vector3(-6, 0, -4), Vector3(-7, 0, 2), Vector3(-4, 0, 8), Vector3(0, 0, 9),
+			# volta pela vila: casa do oeste, casas do sul, carroca, casa do leste, ponte e volta
+			Vector3(0, 0, 3.8), Vector3(-6.5, 0, 4.2), Vector3(-3.5, 0, 8.5), Vector3(1, 0, 9.5),
+			Vector3(8.4, 0, 9), Vector3(8.4, 0, -2), Vector3(4, 0, -3), Vector3(PONTE_X, 0, -5.4),
+			Vector3(PONTE_X, 0, -12.6), Vector3(PONTE_X, 0, -5.4), Vector3(-6, 0, -4),
 		])
 
 
 func _process(delta: float) -> void:
 	_tempo += delta
+	if _pas_moinho:
+		_pas_moinho.rotate_z(-delta * 0.6)
 	if heroi and mat_grama:
 		mat_grama.set_shader_parameter("pos_heroi", heroi.global_position)
 		for m in mats_folhas:
 			m.set_shader_parameter("pos_heroi", heroi.global_position)
+		VilaCasas.material_cor().set_shader_parameter("pos_heroi", heroi.global_position)
 	if heroi and _rotulo_coord:
 		_rotulo_coord.text = "X %d · Y %d" % [roundi(heroi.global_position.x), roundi(-heroi.global_position.z)]
 	_t_fps += delta
@@ -445,6 +451,40 @@ func _criar_ponte() -> void:
 	add_child(ponte)
 
 
+# ---------------------------------------------------------------- vila (casas, moinho, carroca, cercas)
+
+func _criar_vila() -> void:
+	var raiz := Node3D.new()
+	raiz.name = "Vila"
+	add_child(raiz)
+	# [nome, posicao, giro (porta para a praca), largura, fundo, andares]
+	var casas := [
+		["CasaOeste", Vector3(-11, 0, 2), 90.0, 5.0, 4.0, 2],
+		["CasaLeste", Vector3(11, 0, 3), -90.0, 4.5, 4.0, 1],
+		["CasaSulOeste", Vector3(-5, 0, 13.5), 180.0, 5.5, 4.2, 2],
+		["CasaSulLeste", Vector3(6.5, 0, 14), 180.0, 4.5, 4.0, 1],
+	]
+	var semente := 7
+	for c in casas:
+		semente += 11
+		raiz.add_child(VilaCasas.casa(c[0], c[1], c[2], c[3], c[4], c[5], semente))
+		_livres.append([Vector2(c[1].x, c[1].z), maxf(c[3], c[4]) * 0.5 + 0.4])
+	var moinho := VilaCasas.moinho(Vector3(-16, 0, -4), 60.0)
+	raiz.add_child(moinho)
+	_pas_moinho = moinho.get_node("Pas")
+	_livres.append([Vector2(-16, -4), 2.6])
+	raiz.add_child(VilaCasas.carroca(Vector3(6.8, 0, 6.2), 30.0))
+	_livres.append([Vector2(6.8, 6.2), 1.6])
+	# horta de trigo cercada atras da casa do leste
+	raiz.add_child(VilaCasas.cerca(PackedVector3Array([Vector3(13.6, 0, -1.5), Vector3(18, 0, -1.5), Vector3(18, 0, 7.5), Vector3(13.6, 0, 7.5)])))
+	raiz.add_child(VilaCasas.canteiro_trigo(Vector3(15.8, 0, 3.0), Vector2(3.6, 8.2)))
+	for z in range(-1, 8):
+		_livres.append([Vector2(15.8, z), 1.7])
+	# cerca do sul da vila
+	raiz.add_child(VilaCasas.cerca(PackedVector3Array([Vector3(-15, 0, 18.5), Vector3(-1.5, 0, 18.5)])))
+	raiz.add_child(VilaCasas.cerca(PackedVector3Array([Vector3(1.5, 0, 18.5), Vector3(15, 0, 18.5)])))
+
+
 # ---------------------------------------------------------------- arvores
 
 func _copa(tipo: String) -> ArrayMesh:
@@ -504,6 +544,8 @@ func _criar_arvores() -> void:
 	var tronco_m := _mat(Color("#5a4028"))
 	for l in lugares:
 		var pos: Vector3 = l[0]
+		if not _livre(Vector2(pos.x, pos.z)):
+			continue # arvore que caia em cima de casa, moinho ou rio
 		var tipo: String = l[1]
 		var arv := StaticBody3D.new()
 		arv.name = "Arvore"
