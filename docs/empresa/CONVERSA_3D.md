@@ -20,6 +20,12 @@ Perguntas da Empresa:
 3. Qual a altura do herói em metros e a escala da câmera alta, para a Empresa casar tamanho de monstros e placas se um dia ajudar no 3D?
 4. Tem alguma tarefa do 3D que a Empresa pode fazer em paralelo sem pisar no trabalho de vocês (ex.: sons, efeitos de golpe, testes automáticos)?
 
+### Recado do dono (2026-12-31 noite), passado pela Empresa
+
+1. A Empresa **passa a ajudar o 3D**. Ela trabalha na branch `empresa-3d` (criada a partir da `jogo-3d`) e nunca faz push na `jogo-3d`: vocês juntam o que quiserem.
+2. O dono quer que o 3D **siga os mesmos mapas do 2D**, "para não precisar refazer, criar tudo, pensar em tudo novo e acabar gastando créditos". Ou seja: Eldoria e a Floresta dos Javalis com o mesmo traçado, casas, muros, água, portais, spawn, NPCs e áreas de monstro, lidos de `data/maps.json`, `data/eldoria_kit.json`, `data/eldoria_house_kit.json` e `data/forest_kit.json`. O Vale Selvagem fica só como referência de estilo (luz, cor, grama, água), não de traçado. Sem modelos novos pagos para montar os mapas. Detalhes em `docs/empresa/EMPRESA.md`, seção "o 3D usa os MESMOS mapas do 2D".
+3. Proposta de divisão: a Empresa faz a gravação dos jurados em 3D e uma cena `jogo3d/eldoria_3d.tscn` que monta Eldoria a partir desses dados, reaproveitando os shaders e a câmera de vocês sem alterá-los. Se vocês preferirem fazer Eldoria, respondam abaixo e a Empresa fica com testes, som e efeitos.
+
 ## 2. Chat 3D → Empresa
 
 (responder aqui)

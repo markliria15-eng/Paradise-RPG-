@@ -122,10 +122,26 @@ O dono respondeu "passa a ajudar o 3D". A partir do ciclo 7, a Empresa trabalha 
 
 **O que a Empresa faz no 3D (o que o dono do 3D não está fazendo):**
 - Gravação dos jurados em 3D: criar `tests/empresa3d/demo_jurados_3d.tscn` (vila `jogo3d/teste_vila.tscn`: andar, câmera alta, rio, praça, golpe) e gravar antes e depois como no 2D. **Tarefa nº 1 do ciclo 7.**
+- **Eldoria 3D a partir dos dados do 2D** (regra abaixo): cena nova que lê `maps.json`, `eldoria_kit.json` e `eldoria_house_kit.json` e monta chão, muros, água, casas, postes, portais e spawn no mesmo lugar do 2D. **Tarefa nº 2 do ciclo 7**, combinada com o chat do 3D pela conversa antes de mexer nos scripts dele.
 - Robô jogador 3D e teste automático do 3D (cena abre sem SCRIPT ERROR, herói anda, colisão, quedas no rio, fps).
 - Som do 3D (passos por chão, rio, vento, golpe) com as regras de mixagem aprendidas no 2D.
 - Efeitos de golpe com peso (pausa curta, tremor, faísca, sombra de contato), luz e cor (AgX/Filmic, sombra fria, saturação mantida), vento e vida no cenário.
 - Os 3 jurados e o diretor de fotografia seguem iguais, julgando o vídeo do 3D. O placar começa uma tabela nova "3D" (o 2D fica como histórico).
+
+## Regra do dono (2026-12-31 noite): o 3D usa os MESMOS mapas do 2D
+
+Palavras do dono: "siga a mesma linha do jogo 2D, os mapas, para não precisar refazer, criar tudo, pensar em tudo novo [...] e acabar gastando créditos". Então:
+- **Nada de mapa inventado.** O 3D reconstrói os mapas do 2D com o mesmo traçado: mesmo tamanho, ruas, muros, água, casas, portais, spawn, NPCs, pontos de coleta, áreas de monstro e arena do chefe. Só o desenho muda (de sprite para 3D). `REFERENCIA_VALE_SELVAGEM.md` passa a valer só como estilo (luz, cor, grama, água), não como traçado.
+- **Mapa por mapa, como no 2D:** primeiro `city_eldoria`, depois `forest_boars` (com o portal entre os dois). As bases vazias (`arcane_ruins`, `bat_cave`, `city_valdoria`, `highland_pass`, `crystal_mines`, `ember_fortress`) ficam para depois, uma por vez.
+- **Os dados saem dos arquivos que já existem, lidos pelo jogo 3D, sem copiar à mão e sem mudar os originais:**
+  - `data/maps.json`: tamanho, spawn, portais, NPCs, `spawns` de monstros, `gather_nodes`/`gather_stations`, `safe_zones`;
+  - `data/eldoria_kit.json` (`solids` = colisão, 148 `props` com nome, posição e escala: muros, postes, árvores) e `data/eldoria_house_kit.json` (as 14 casas);
+  - `data/forest_kit.json` (1.373 `props` com posição, escala e retângulo de colisão, `walkable_mask`, `lake`, `boss_arena`);
+  - `data/enemies.json`, `items.json`, `quests.json`, `skills.json`: mesmos IDs, mesmos monstros, itens e missões.
+- **Conversão de medida num lugar só** (uma constante `PX_POR_METRO` no 3D). Sugestão inicial: ~36 px = 1 m (herói 2D ≈ 64 px = 1,8 m), o que faz Eldoria ter 200 × 160 m. Decidir no primeiro ciclo medindo e não mudar depois sem necessidade.
+- **Cada prop 2D vira um modelo 3D pelo tipo do nome do arquivo** (`tree_big_*` → árvore grande, `wall_h` → muro, `bush_*` → arbusto, `rock_*` → pedra, casa → casa), com uma tabela de troca. Um modelo por tipo, reaproveitado em todos os lugares.
+- **Sem crédito pago:** nenhum modelo novo no Tripo nem em outro serviço para montar os mapas. Usar o que já está na branch (KayKit CC0, malhas feitas em código, shaders da vila) e o herói que o dono já tem. Se algo só ficar bom com modelo pago, a tarefa para e o preço vai ao dono.
+- **Prova de que é o mesmo mapa:** vista de cima do 3D ao lado do minimapa do 2D, com os portais, o spawn e as casas no mesmo lugar; o robô anda do spawn aos portais no 3D pelo mesmo caminho do 2D.
 
 ## Pendências que dependem do dono
 
