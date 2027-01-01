@@ -23,9 +23,40 @@ func _ready() -> void:
 	label.add_theme_font_size_override("font_size", 16)
 	label.add_theme_constant_override("outline_size", 4)
 	label.add_theme_color_override("font_outline_color", Color(0.1, 0.07, 0.04, 0.95))
+	_criar_sombra()
 
 func _process(delta: float) -> void:
 	life_time += delta
+	_atualizar_sombra()
+
+# Sombra de contato fria (a mesma do heroi e dos monstros, Enemy.textura_sombra), no z absoluto
+# das sombras: no pulinho do drop ela encolhe e clareia com a altura do desenho.
+const SOMBRA_ESCALA := Vector2(0.42, 0.42)
+var _sombra: Sprite2D
+
+func _criar_sombra() -> void:
+	var tex := Enemy.textura_sombra()
+	if tex == null:
+		return
+	_sombra = Sprite2D.new()
+	_sombra.name = "SombraDrop"
+	_sombra.texture = tex
+	_sombra.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_sombra.position = Vector2(0, 14)
+	_sombra.scale = SOMBRA_ESCALA
+	_sombra.z_as_relative = false
+	_sombra.z_index = Enemy.SOMBRA_Z
+	add_child(_sombra)
+
+func _atualizar_sombra() -> void:
+	if _sombra == null or sprite == null:
+		return
+	var altura := 0.0
+	if _pulo_tween != null and _pulo_tween.is_valid():
+		altura = maxf(0.0, float(get_meta("pulo_base_y", sprite.position.y)) - sprite.position.y)
+	var k := clampf(altura / 26.0, 0.0, 1.0)
+	_sombra.scale = SOMBRA_ESCALA * (1.0 - 0.35 * k)
+	_sombra.modulate.a = 1.0 - 0.55 * k
 
 func setup(name_value: String, amount_value: int = 1) -> void:
 	item_name = name_value

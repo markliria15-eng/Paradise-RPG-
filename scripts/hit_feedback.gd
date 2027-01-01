@@ -27,6 +27,19 @@ static var brilho_abate_some := 0.045   # e some em ~1,5 quadro: 2-3 quadros no 
 static var anel_duracao := 0.17
 static var anel_alfa := 0.55            # <= 0,6: branco-quente e fino, nada estourado
 static var anel_max_por_quadro := 6     # giro com muitos abates: 1 anel por alvo, com teto
+# Abate multiplo (jurado de video, ciclo 5): no giro com 6-7 mortes o branco virava uma nuvem creme
+# e os aneis empilhados um redemoinho sobre o heroi. Com abate_multiplo_min+ mortes dentro de
+# abate_janela_ms: no maximo anel_max_multiplo aneis, fracos e ABAIXO das unidades, e o brilho
+# dos corpos vira tinta parcial escalonada ~1 quadro por alvo. 1-2 mortes: igual a antes.
+static var abate_janela_ms := 100
+static var abate_multiplo_min := 3
+static var anel_max_multiplo := 2
+static var anel_alfa_multiplo := 0.42
+static var anel_z_multiplo := -89       # acima do chao/marcas (-90) e da sombra (-98), abaixo das unidades
+static var brilho_multiplo := 0.5       # tinta parcial (1,0 = branco total)
+static var brilho_multiplo_cor := Color(1.0, 0.9, 0.74)
+static var brilho_passo := 0.034        # ~1 quadro a 30 fps entre um corpo e o seguinte
+static var brilho_passo_max := 6        # depois do 7o corpo nao atrasa mais
 static var numero_juntar_ms := 150  # golpes no mesmo alvo dentro disso somam no mesmo numero
 static var numero_duracao := 0.6
 static var tremida_min := 4.0   # rodada 1 dos jurados: antes 1,5..8 lia como tremedeira, nao impacto
@@ -90,16 +103,37 @@ static func abate(world: Node, camera: Camera2D, dir := Vector2.ZERO) -> void:
 ## Brilho do abate: o desenho que o jogador VE morrer (corpo da animacao de morte ou o "fantasma"
 ## de spawn_death_burst; o no do inimigo sai da arvore no mesmo quadro) fica branco por 2-3 quadros.
 ## Vale em todas as qualidades (e barato: o mesmo shader do flash de golpe).
+## Abate multiplo (3+ mortes na janela): tinta parcial e escalonada (o 1o e o 2o corpo sao refeitos
+## no mesmo quadro, antes de desenhar, para ninguem ficar branco total).
+static var _brilhos_janela: Array = []
+static var _brilhos_ms := -100000
+
 static func brilho_abate(sprite: CanvasItem) -> void:
 	if not ativo or sprite == null or not is_instance_valid(sprite):
 		return
-	piscar(sprite, 1.0, Color(1.0, 0.98, 0.92), brilho_abate_segura, brilho_abate_some)
+	var agora := Time.get_ticks_msec()
+	if agora - _brilhos_ms > abate_janela_ms:
+		_brilhos_janela.clear()
+	_brilhos_ms = agora
+	_brilhos_janela.append(sprite)
+	var n := _brilhos_janela.size()
+	if n < abate_multiplo_min:
+		piscar(sprite, 1.0, Color(1.0, 0.98, 0.92), brilho_abate_segura, brilho_abate_some)
+		return
+	var inicio := 0 if n == abate_multiplo_min else n - 1
+	for i in range(inicio, n):
+		var s = _brilhos_janela[i]
+		if is_instance_valid(s) and s is CanvasItem:
+			piscar(s, brilho_multiplo, brilho_multiplo_cor, brilho_abate_segura, brilho_abate_some, brilho_passo * mini(i, brilho_passo_max))
 
 
 ## Anel de impacto no MUNDO (nao na tela/HUD): elipse fina branco-quente que abre ~10 -> ~30 px
 ## e some em ~0,17 s. Um por alvo morto; na qualidade Baixa nao sai (fica so o brilho no sprite).
 static var _aneis_quadro := -1
 static var _aneis_no_quadro := 0
+static var _aneis_janela: Array = []  # aneis desta janela de abates (abate multiplo)
+static var _aneis_ms := -100000
+static var _aneis_mortes := 0
 
 static func anel_impacto(world: Node, em: Vector2, raio := 30.0) -> void:
 	if not ativo or world == null or not world.is_inside_tree() or _qualidade_baixa():
@@ -110,6 +144,20 @@ static func anel_impacto(world: Node, em: Vector2, raio := 30.0) -> void:
 		_aneis_no_quadro = 0
 	if _aneis_no_quadro >= anel_max_por_quadro:
 		return
+	# abate multiplo: 3+ mortes na janela -> no maximo anel_max_multiplo aneis, fracos e no chao
+	var agora := Time.get_ticks_msec()
+	if agora - _aneis_ms > abate_janela_ms:
+		_aneis_janela.clear()
+		_aneis_mortes = 0
+	_aneis_ms = agora
+	_aneis_mortes += 1
+	var multiplo := _aneis_mortes >= abate_multiplo_min
+	if multiplo:
+		for a in _aneis_janela:
+			if is_instance_valid(a):
+				_anel_no_chao(a as Line2D)
+		if _aneis_janela.size() >= anel_max_multiplo:
+			return
 	_aneis_no_quadro += 1
 	var l: Line2D = _do_pool(world, "_hf_pool_aneis") as Line2D
 	if l == null:
@@ -128,7 +176,12 @@ static func anel_impacto(world: Node, em: Vector2, raio := 30.0) -> void:
 		world.add_child(l)
 	l.visible = true
 	l.global_position = em
+	l.z_index = 1996
+	l.set_meta("hf_alfa", anel_alfa)
 	l.default_color = Color(1.0, 0.95, 0.82, anel_alfa)
+	if multiplo:
+		_anel_no_chao(l)
+	_aneis_janela.append(l)
 	var anterior = l.get_meta("_hf_tween") if l.has_meta("_hf_tween") else null
 	if anterior is Tween and (anterior as Tween).is_valid():
 		(anterior as Tween).kill()
@@ -140,10 +193,19 @@ static func anel_impacto(world: Node, em: Vector2, raio := 30.0) -> void:
 			l.scale = Vector2.ONE * lerpf(raio * 0.33, raio, e)
 			# a escala do no tambem engrossa a linha: compensa para ficar fina (~2,5 -> 1 px)
 			l.width = lerpf(2.5, 1.0, t) / maxf(l.scale.x, 0.01)
-			l.default_color.a = anel_alfa * (1.0 - t * t)
+			l.default_color.a = float(l.get_meta("hf_alfa", anel_alfa)) * (1.0 - t * t)
 	, 0.0, 1.0, anel_duracao)
 	tw.tween_callback(func() -> void: _devolver_ao_pool(world, "_hf_pool_aneis", l))
 	l.set_meta("_hf_tween", tw)
+
+
+## Anel do abate multiplo: mais fraco e abaixo das unidades (nao cobre heroi nem numeros).
+static func _anel_no_chao(l: Line2D) -> void:
+	if l == null:
+		return
+	l.z_index = anel_z_multiplo
+	l.set_meta("hf_alfa", minf(anel_alfa_multiplo, 0.6))
+	l.default_color.a = minf(l.default_color.a, anel_alfa_multiplo)
 
 
 ## Clarao branco suave (ColorRect numa CanvasLayer) que fica na tela exatamente 1 quadro desenhado.
@@ -199,7 +261,7 @@ static func _sprite_de(no: Node) -> CanvasItem:
 
 ## Flash: pinta o desenho inteiro de branco (shader) e volta. Se o desenho ja usa outro material, usa o brilho do modulate.
 ## segura/some < 0: usa flash_duracao (35% segurando, 65% sumindo).
-static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Color.WHITE, segura := -1.0, some := -1.0) -> void:
+static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Color.WHITE, segura := -1.0, some := -1.0, atraso := 0.0) -> void:
 	if sprite == null or not is_instance_valid(sprite):
 		return
 	var mat := sprite.material as ShaderMaterial
@@ -214,12 +276,17 @@ static func piscar(sprite: CanvasItem, intensidade: float = 1.0, cor: Color = Co
 		tw0.tween_property(sprite, "modulate", antes, (segura + some) if segura >= 0.0 and some >= 0.0 else flash_duracao)
 		return
 	mat.set_shader_parameter("flash_color", cor)
-	mat.set_shader_parameter("flash", intensidade)
+	mat.set_shader_parameter("flash", intensidade if atraso <= 0.0 else 0.0)
 	var anterior = sprite.get_meta("_hf_tween") if sprite.has_meta("_hf_tween") else null
 	if anterior is Tween and (anterior as Tween).is_valid():
 		(anterior as Tween).kill()
 	var tw := sprite.create_tween()
 	tw.set_ignore_time_scale(true)
+	if atraso > 0.0:  # escalonado (abate multiplo): acende so depois do atraso
+		tw.tween_interval(atraso)
+		tw.tween_callback(func() -> void:
+			if is_instance_valid(mat):
+				mat.set_shader_parameter("flash", intensidade))
 	tw.tween_interval(segura if segura >= 0.0 else flash_duracao * 0.35)
 	tw.tween_method(func(v: float) -> void:
 		if is_instance_valid(mat):

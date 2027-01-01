@@ -856,6 +856,7 @@ func _update_ambient(delta: float) -> void:
 				next.volume_db = -60.0
 				next.play(randf() * maxf(stream.get_length() - 1.0, 0.0))
 		ambient_active = 1 - ambient_active
+		AudioManager.soltar_luta()  # ciclo 5: portal/troca de mapa solta o ducking de combate em 1 s
 	# crossfade de potencia constante (seno/cosseno). O antigo andava em dB em linha reta e
 	# fazia um buraco de ~22 dB por 0,6 s em toda troca de mapa.
 	for i in 2:

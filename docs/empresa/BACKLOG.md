@@ -37,6 +37,23 @@ Formato: `[equipe] tarefa (fonte) (ganho estimado)`. Quem pega uma tarefa marca 
 - [som] Ambiente: Eldoria sem o sino fixo de 392 Hz e sem estalo na emenda do loop (0,21 → 0,007 FS); floresta com rajadas nas copas, galho/pica-pau raro e pássaros perto/longe, uivo baixado; LUFS mantido. Nota 6,5. **feito (2)**
 - [ui] Atalhos de poção vazios escondidos (aparecem no editor do HUD ou com "Mostrar pocoes vazias", salvo no `hud_layout.json`); contorno preto nos números de vida, mana, XP e poções. Nota 6,0 (contorno quase não se vê; o tamanho da fonte é o problema). **feito (2)**
 
+## Feito no ciclo 6 (2026-12-31 noite)
+
+- [gráfico] **Sombra das unidades** (tarefa nº 1 do diretor de fotografia, ciclo 5): a sombra era desenhada, mas pequena (herói 0,74×0,36) e com o núcleo todo sob as pernas, quase preta (0,05/0,06/0,10). `Enemy.textura_sombra()` usa `Atmosfera.SOMBRA_COR` e degradê `[.60,.54,.24,0]`; herói (0,9×0,6), monstros (1,0×0,62 da largura), NPCs (`npc.gd::_ensure_shadow` com a mesma textura, z das sombras, meta `sombra_oval`) e drops (`item_drop.gd::_criar_sombra/_atualizar_sombra`, encolhe e clareia no pulinho); `procedural_animator.gd` clareia a sombra do herói com a altura. Chão sob o pé: herói 10,7% → 37,7%, javali 15,8% → 35,0% mais escuro. Vídeo 6,5 / gráfico 7,0. **feito (6)**
+- [vídeo] **Abate múltiplo legível** (`hit_feedback.gd`, `golpe_fx.gd::anel(z)`, `main_companheiros.gd::_player_area_attack`): 3+ mortes em 100 ms → brilho creme 0,5 escalonado 34 ms por corpo, no máx. 2 anéis em z −89 com alfa 0,42; a onda da AoE do herói agora fica abaixo das unidades. Quase-brancos no quadro do abate 15.735 → 1.277. +1 checagem (75 OK). Vídeo 7,0 / gráfico 6,5. **feito (6)**
+- [som] **Golpe leve destacado** (`audio_manager.gd`, `game_extras.gd`): bus de ambiente −1 → −4 dB; ducking de combate −3 dB (0,15 s) que volta em 1,6 s; `soltar_luta()` na troca de mapa; `morte_javali`/`baque_morte` no máx. 2 juntos (−3 dB na 2ª, a 3ª não toca); `item`/`moeda` com intervalo 0,12 s e −6 dB na luta; `min_gap` em tempo de jogo. Golpe × fundo 9,6 → 11,3 dB; M máx −7,1 → −8,9; pico luta × ambiente 14,4 → 15,0 LU (não baixou: os picos continuam no limitador). Nota 6,0. **feito (6)**
+- [cor] Revelação de filme julgada pelo jurado de gráfico: 7,0, ajuda; fica ligada.
+- Robô e teste: teste automático 75 OK; anti-trapaça ok; gravação 10 abates. Os worktrees das equipes nascem em `98e40ff1` (HEAD antigo do clone): a equipe tem que avançar para a `empresa` antes de trabalhar. Esta máquina era ARM (aarch64): usar `Godot_v4.6.3-stable_linux.arm64`.
+
+## Crítica dos jurados no ciclo 6 (maior ganho para o próximo, em ordem)
+
+1. **(diretor de fotografia, tarefa nº 1)** Trilha de terra recortada na grama como polígono (borda de ~3 px, serrilhada, ~40% da tela na floresta): faixa de transição de 24–40 px com ruído, terra mais escura/úmida na beira, grama ressecada amarelo-oliva perto, tufos e pedriscos sem repetição. Prova: recortes 2× de 4 bordas antes/depois e perfil de luminância da borda (3 px → 20 px ou mais).
+2. [som] Domar o baque grave da morte (varreduras 600 → 60 Hz empurram o limitador): passa-altas 45–50 Hz, −4 dB em 60–150 Hz; 2ª morte em 150 ms só com o clique/médio. Teto de energia: 2 vozes de impacto por 100 ms (qualquer som de morte), −2 dB por voz extra. Devolver 1,5 dB ao ambiente fora da luta e dar à floresta presença em 2–4 kHz. Alvos: M máx ≤ −10, pico luta × ambiente ≤ 11 LU.
+3. [vídeo] Corpos somem em mosaico quadriculado (~16,6 s): afundar e esmaecer em 10–12 quadros, empurrão radial ≥ 24 px. Arco branco do giro: ≤ 6 quadros, ponta afinando, abaixo do tronco dos monstros (cobre o herói ~3 quadros); números iguais empilhados (−87 sobre −87) afastados ≥ 12 px.
+4. [gráfico] Eldoria sem integração de luz: ipê e postes sem sombra, tochas sem poça de luz quente. Sombra das unidades quase some na grama verde-clara (mais alfa sobre grama).
+5. [gráfico] Efeitos de cor chapada: aviso vermelho em polígono sólido, brilhos "confete" iguais em toda a grama.
+6. [vídeo] Herói com pose quase fixa e pés deslizando: 4–6 quadros de corrida e 3 de antecipação antes do giro.
+
 ## Feito no ciclo 5 (2026-12-31)
 
 - [mapas] **Buraco de Eldoria** (prioridade 1 do dono): Eldoria v2 só tem colisão pela lista `solids` de `data/eldoria_kit.json`, e o gerador bloqueava só a água do sul. A água ao norte, oeste e leste, fora da muralha, contava como chão livre e formava a ilha isolada. +3 retângulos (`[0,0,7200,480]`, `[0,480,560,4560]`, `[6640,480,560,4560]`) no JSON e na `walls()` do `tools/eldoria_v2/generate_eldoria_v2.py` (gerador NÃO rodado). `eldoria_kit.json` não está no manifesto de patches: só chega com build novo do cliente. Gráfico 8,0 (coerência). **feito (5)**

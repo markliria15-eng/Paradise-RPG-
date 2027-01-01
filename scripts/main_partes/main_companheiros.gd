@@ -673,7 +673,9 @@ func _player_area_attack(power: float, radius: float, skill_id: String) -> void:
 	_spawn_area_effect(center, radius, skill_id)
 	var mortos := 0
 	if center == player.global_position:
-		GolpeFx.anel(world, center, radius, _cor_do_golpe(skill_id))
+		# onda no chao, abaixo das unidades (jurado de video, ciclo 5: por cima, ao abrir do centro,
+		# cruzava o heroi e os numeros e virava redemoinho junto com os aneis dos abates)
+		GolpeFx.anel(world, center, radius, _cor_do_golpe(skill_id), HitFeedback.anel_z_multiplo)
 		if skill_id == "blade_spin":  # a lamina da uma volta inteira em torno do heroi
 			GolpeFx.arco(world, center + Vector2(0, -18), player.last_move_dir, _cor_do_golpe(skill_id), radius * 0.72, 360.0, 34.0)
 	var tree := get_tree()

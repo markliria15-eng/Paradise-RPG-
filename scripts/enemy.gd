@@ -672,7 +672,8 @@ func _fit_sprite_to_enemy() -> void:
 	if shadow_sprite != null:
 		var width_factor: float = clampf(used.size.x * sprite_scale / 70.0, 0.6, 3.2)
 		shadow_sprite.position = Vector2(0, 22)
-		shadow_sprite.scale = Vector2(0.86, 0.44) * width_factor
+		# mais larga e mais alta que o corpo: a elipse sai para os lados e para baixo dos pes
+		shadow_sprite.scale = Vector2(1.0, 0.62) * width_factor
 	# Nome e barra de vida logo acima da cabeca.
 	label.offset_top = top_y - 34.0
 	label.offset_bottom = top_y - 14.0
@@ -1076,7 +1077,7 @@ func _ensure_shadow() -> void:
 		health_bar.z_as_relative = false
 		health_bar.z_index = PLACA_Z
 
-# Sombra de contato (heroi e monstros): elipse fria-escura, nucleo ~0,8 de alfa e borda suave.
+# Sombra de contato (heroi, monstros, NPCs e drops): elipse fria, nucleo ~0,55 de alfa e borda suave.
 # Fica no z absoluto SOMBRA_Z: acima do chao (agua -101/-102, pedacos do mapa -100, chao do
 # Sistemico e props de chao -99) e abaixo de qualquer unidade, assim a sombra de quem esta
 # mais abaixo nao pinta o corpo de quem esta acima. Qualidade Baixa: degrade simples sem nucleo.
@@ -1088,14 +1089,17 @@ static func textura_sombra() -> Texture2D:
 	var baixa := Atmosfera.qualidade == Atmosfera.Qualidade.BAIXA
 	if _sombra_cache.has(baixa):
 		return _sombra_cache[baixa]
-	var cor := Color(0.05, 0.06, 0.10)
+	# mesma cor fria das sombras do cenario (Atmosfera.SOMBRA_COR, shader sombra_cenario).
+	# Nucleo ~0,55-0,6 largo (ate 55% do raio) e borda suave: a parte escura aparece FORA dos pes;
+	# antes o nucleo forte ficava todo escondido embaixo das pernas e so sobrava a borda clara.
+	var cor: Color = Atmosfera.SOMBRA_COR
 	var g := Gradient.new()
 	if baixa:
 		g.offsets = PackedFloat32Array([0.0, 1.0])
 		g.colors = PackedColorArray([Color(cor, 0.6), Color(cor, 0.0)])
 	else:
-		g.offsets = PackedFloat32Array([0.0, 0.38, 0.72, 1.0])
-		g.colors = PackedColorArray([Color(cor, 0.82), Color(cor, 0.76), Color(cor, 0.34), Color(cor, 0.0)])
+		g.offsets = PackedFloat32Array([0.0, 0.55, 0.8, 1.0])
+		g.colors = PackedColorArray([Color(cor, 0.6), Color(cor, 0.54), Color(cor, 0.24), Color(cor, 0.0)])
 	var t := GradientTexture2D.new()
 	t.gradient = g
 	t.width = 96

@@ -132,17 +132,20 @@ func _fit_sprite_to_npc() -> void:
 func _ensure_shadow() -> void:
 	if shadow_sprite != null:
 		return
-	var texture := load("res://assets/sprites/decor_shadow_soft.png") as Texture2D
+	# mesma sombra de contato fria do heroi e dos monstros (Enemy.textura_sombra)
+	var texture := Enemy.textura_sombra()
 	if texture == null:
 		return
 	shadow_sprite = Sprite2D.new()
 	shadow_sprite.texture = texture
-	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	shadow_sprite.position = Vector2(0, 17)
-	shadow_sprite.scale = Vector2(0.62, 0.28)
-	shadow_sprite.modulate = Color(1, 1, 1, 0.55)
-	shadow_sprite.z_index = -1
+	shadow_sprite.scale = Vector2(0.86, 0.56)
+	shadow_sprite.z_as_relative = false
+	shadow_sprite.z_index = Enemy.SOMBRA_Z
 	add_child(shadow_sprite)
+	# ja tem sombra: Atmosfera._sombra_oval nao pendura uma segunda
+	set_meta("sombra_oval", true)
 
 func _sprite_path(npc_role: String) -> String:
 	match npc_role:

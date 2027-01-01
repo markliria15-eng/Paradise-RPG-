@@ -254,8 +254,9 @@ func _aplicar(escala_mul: Vector2, deslocamento: Vector2, rotacao: float, passo:
 	_aplicado_posicao = _sprite.position
 	_aplicado_rotacao = _sprite.rotation
 	if _sombra != null and is_instance_valid(_sombra):
-		# sombra encolhe um pouco quando o corpo sobe no passo
+		# sombra encolhe um pouco quando o corpo sobe no passo e clareia com a altura do corpo
 		_sombra.scale = _sombra_escala_base * (1.0 - passo * 0.06)
+		_sombra.modulate.a = 1.0 - clampf(-deslocamento.y / 24.0, 0.0, 1.0) * 0.5
 
 
 func _restaurar() -> void:
@@ -268,4 +269,5 @@ func _restaurar() -> void:
 			_sprite.rotation = _base_rotacao
 	if _sombra != null and is_instance_valid(_sombra) and _tem_base:
 		_sombra.scale = _sombra_escala_base
+		_sombra.modulate.a = 1.0
 	_tem_base = false

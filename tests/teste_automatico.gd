@@ -429,6 +429,8 @@ func _testar_jogo() -> void:
 	_coletar_erros("morte com peso")
 	await _testar_abate_sem_clarao(player)
 	_coletar_erros("abate sem clarao")
+	await _testar_abate_multiplo(player)
+	_coletar_erros("abate multiplo")
 	await _testar_alvo_marcado(player)
 	_coletar_erros("alvo marcado")
 
@@ -859,6 +861,42 @@ func _testar_abate_sem_clarao(player: Node2D) -> void:
 	if not b.is_empty():
 		_checar(not bool(b["clarao"]) and float(b["flash"]) >= 0.9 and int(b["aneis"]) == 0,
 			"qualidade Baixa no abate: so o brilho no corpo (%.2f), sem anel (%d)" % [b["flash"], b["aneis"]])
+	Atmosfera.qualidade = q0
+	HitFeedback.ativo = hf0
+
+
+# Abate multiplo (jurado de video, ciclo 5): 5 mortes no mesmo instante -> no maximo 2 aneis,
+# abaixo das unidades e com alfa <= 0,6; brilho dos corpos parcial e escalonado (nao branco total).
+func _testar_abate_multiplo(player: Node2D) -> void:
+	var q0: int = Atmosfera.qualidade
+	var hf0: bool = HitFeedback.ativo
+	HitFeedback.ativo = true
+	Atmosfera.qualidade = Atmosfera.Qualidade.ALTA
+	await _esperar(0.2)  # fecha a janela de abates do teste anterior
+	var world: Node = main.get("world")
+	var corpos: Array = []
+	for i in 5:
+		var s := Sprite2D.new()
+		world.add_child(s)
+		corpos.append(s)
+		var em := player.global_position + Vector2(cos(i * 1.3), sin(i * 1.3)) * 70.0
+		HitFeedback.brilho_abate(s)
+		HitFeedback.anel_impacto(world, em)
+	var aneis := 0
+	var por_baixo := true
+	var alfa_max := 0.0
+	for c in world.get_children():
+		if c is Line2D and c.has_meta("hf_anel") and (c as Line2D).visible:
+			aneis += 1
+			alfa_max = maxf(alfa_max, (c as Line2D).default_color.a)
+			if (c as Line2D).z_index >= 0:
+				por_baixo = false
+	var f0 := float(((corpos[0] as Sprite2D).material as ShaderMaterial).get_shader_parameter("flash"))
+	var f4 := float(((corpos[4] as Sprite2D).material as ShaderMaterial).get_shader_parameter("flash"))
+	_checar(aneis >= 1 and aneis <= 2 and por_baixo and alfa_max <= 0.6 and f0 > 0.0 and f0 <= 0.6 and f4 <= 0.01,
+		"abate multiplo (5 de uma vez): %d anel(eis) <= 2, abaixo das unidades (%s), alfa %.2f <= 0,6, brilho parcial %.2f e escalonado (5o ainda %.2f)" % [aneis, por_baixo, alfa_max, f0, f4])
+	for s in corpos:
+		(s as Node).queue_free()
 	Atmosfera.qualidade = q0
 	HitFeedback.ativo = hf0
 

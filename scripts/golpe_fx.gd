@@ -49,10 +49,10 @@ static func arco(world: Node, centro: Vector2, direcao: Vector2, cor: Color, rai
 	tw.tween_property(n, "alfa", 0.0, 0.18)
 	tw.tween_callback(n.queue_free)
 
-static func anel(world: Node, centro: Vector2, raio: float, cor: Color) -> void:
+static func anel(world: Node, centro: Vector2, raio: float, cor: Color, z := 1989) -> void:
 	if not ativo or world == null or not world.is_inside_tree():
 		return
-	var n := _novo(world, "anel", centro, 1989)
+	var n := _novo(world, "anel", centro, z)
 	n.cor = cor
 	n.raio = raio
 	n.espessura = clampf(raio * 0.12, 8.0, 22.0)

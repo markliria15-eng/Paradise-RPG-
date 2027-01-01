@@ -1440,7 +1440,8 @@ func _ensure_shadow() -> void:
 	shadow_sprite.texture = texture
 	shadow_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	shadow_sprite.position = Vector2(0, 22)
-	shadow_sprite.scale = Vector2(0.74, 0.36)
+	# ~86x25 px: passa dos pes para os lados e para baixo (antes 71x15 ficava escondida sob as pernas)
+	shadow_sprite.scale = Vector2(0.9, 0.6)
 	shadow_sprite.z_as_relative = false
 	shadow_sprite.z_index = Enemy.SOMBRA_Z
 	add_child(shadow_sprite)
