@@ -1005,6 +1005,7 @@ func _criar_portais() -> void:
 		area.add_child(col)
 		area.set_meta("destino", p["target"])
 		area.set_meta("rotulo", p["label"])
+		area.add_to_group("portais")  ## o robo do teste 3D acha os portais por este grupo
 		area.body_entered.connect(_no_portal.bind(area))
 		raiz.add_child(area)
 
