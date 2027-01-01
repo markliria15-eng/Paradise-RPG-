@@ -5,6 +5,8 @@ extends CharacterBody3D
 
 const MODELO_PAGO := "res://jogo3d/modelos_pagos/heroi_tripo_knight.glb"
 const SHADER_HEROI := preload("res://jogo3d/shaders/heroi_pele.gdshader")
+## Textura do Tripo com as manchas cor de pele do cabelo pintadas por cima (tools/jogo3d/pintar_cabelo_heroi.py).
+const TEXTURA_CORRIGIDA := "res://jogo3d/modelos_pagos/heroi_cor_corrigida.jpg"
 const ALTURA_HEROI := 1.8
 ## Animacoes do Mixamo (FBX sem pele, X Bot). Ficam fora do Git, junto do modelo pago.
 const PASTA_ANIMACOES := "res://jogo3d/modelos_pagos/animacoes/"
@@ -95,7 +97,10 @@ func _consertar_materiais(cena: Node) -> void:
 			if m and m.albedo_texture:
 				var novo := ShaderMaterial.new()
 				novo.shader = SHADER_HEROI
-				novo.set_shader_parameter("textura_cor", m.albedo_texture)
+				var cor: Texture2D = m.albedo_texture
+				if ResourceLoader.exists(TEXTURA_CORRIGIDA):
+					cor = load(TEXTURA_CORRIGIDA)
+				novo.set_shader_parameter("textura_cor", cor)
 				novo.set_shader_parameter("textura_metal_rugosidade", m.roughness_texture if m.roughness_texture else m.metallic_texture)
 				mi.set_surface_override_material(i, novo)
 

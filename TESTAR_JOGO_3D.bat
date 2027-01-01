@@ -10,6 +10,7 @@ if not exist "%GODOT%" (
 )
 if not exist "%~dp0jogo3d\modelos_pagos" mkdir "%~dp0jogo3d\modelos_pagos"
 if exist "%USERPROFILE%\Downloads\Paradise3D\heroi_tripo_knight.glb" if not exist "%~dp0jogo3d\modelos_pagos\heroi_tripo_knight.glb" copy "%USERPROFILE%\Downloads\Paradise3D\heroi_tripo_knight.glb" "%~dp0jogo3d\modelos_pagos\" >nul
+if exist "%USERPROFILE%\Downloads\Paradise3D\heroi_cor_corrigida.jpg" copy /y "%USERPROFILE%\Downloads\Paradise3D\heroi_cor_corrigida.jpg" "%~dp0jogo3d\modelos_pagos\" >nul
 if exist "%USERPROFILE%\Downloads\Paradise3D\animacoes" xcopy /y /q /i "%USERPROFILE%\Downloads\Paradise3D\animacoes\*.fbx" "%~dp0jogo3d\modelos_pagos\animacoes\" >nul
 "%GODOT%" --headless --path "%~dp0." --import >nul 2>&1
 "%GODOT%" --path "%~dp0." res://jogo3d/teste_vila.tscn
