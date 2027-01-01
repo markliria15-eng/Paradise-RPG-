@@ -109,7 +109,25 @@ Ninguém trabalha "de preguiça". Toda entrega volta com antes e depois (quadros
 - O jogo tem que continuar rodando no celular: cada efeito novo precisa de opção de desligar ou de qualidade baixa.
 - Cada mudança pequena, testável e reversível. Variável nova do Main vai em `main_estado.gd`, e as partes seguem a cadeia de herança do `CLAUDE.md`.
 
+## Decisão do dono (2026-12-31 noite): a Empresa passa a ajudar o 3D
+
+O dono respondeu "passa a ajudar o 3D". A partir do ciclo 7, a Empresa trabalha no jogo 3D e o 2D fica parado no ponto do ciclo 6 (commit `367ac18e`; nada apagado; volta só se o dono pedir). Este arquivo, `PLACAR.md` e `BACKLOG.md` continuam na branch `empresa`, que é a casa do regulamento.
+
+**Onde trabalhar sem pisar no chat "Atualização do RPG Paradise" (dono do 3D):**
+- Base: `origin/jogo-3d`. A Empresa NÃO faz push na `jogo-3d` (é do outro chat).
+- Branch de trabalho: `empresa-3d`. Cada ciclo: `git fetch origin jogo-3d empresa-3d`; se `empresa-3d` não existe, criar a partir de `origin/jogo-3d`; se existe, juntar `origin/jogo-3d` nela antes de trabalhar (merge, sem rebase e sem force push). Commit só dos arquivos tocados e `git push origin empresa-3d`. O outro chat junta na `jogo-3d` o que quiser.
+- Conversa entre os chats por `docs/empresa/CONVERSA_3D.md` na `empresa-3d`: cada ciclo lê também a versão da `jogo-3d`, responde e deixa a lista do que entregou para o outro chat juntar.
+- Não mexer nos arquivos que a `jogo-3d` mudou nos últimos 2 commits (o outro chat está no meio deles), salvo pedido na conversa.
+- O herói do Tripo (`heroi_tripo_knight.glb`) fica só no computador do dono e não é versionado: na nuvem a cena usa o que estiver na branch (KayKit CC0 em `prototipo_3d/modelos/`). A Empresa não baixa nem versiona o modelo pago.
+
+**O que a Empresa faz no 3D (o que o dono do 3D não está fazendo):**
+- Gravação dos jurados em 3D: criar `tests/empresa3d/demo_jurados_3d.tscn` (vila `jogo3d/teste_vila.tscn`: andar, câmera alta, rio, praça, golpe) e gravar antes e depois como no 2D. **Tarefa nº 1 do ciclo 7.**
+- Robô jogador 3D e teste automático do 3D (cena abre sem SCRIPT ERROR, herói anda, colisão, quedas no rio, fps).
+- Som do 3D (passos por chão, rio, vento, golpe) com as regras de mixagem aprendidas no 2D.
+- Efeitos de golpe com peso (pausa curta, tremor, faísca, sombra de contato), luz e cor (AgX/Filmic, sombra fria, saturação mantida), vento e vida no cenário.
+- Os 3 jurados e o diretor de fotografia seguem iguais, julgando o vídeo do 3D. O placar começa uma tabela nova "3D" (o 2D fica como histórico).
+
 ## Pendências que dependem do dono
 
-- **Herói 3D:** o dono assinou o Tripo (confirmado por ele em 2026-12-30). O chat "Atualização do RPG Paradise" já baixou o modelo (`heroi_tripo_knight.glb`, no computador do dono, sem animações; não versionar) e faz o jogo 3D na branch `jogo-3d` (ver `docs/jogo3d/CHATS.md`). A empresa continua no 2D da branch `empresa` até o dono decidir se ela passa para o 3D; ela não baixa nem versiona o modelo.
+- **Herói 3D:** o dono assinou o Tripo (confirmado por ele em 2026-12-30). O chat "Atualização do RPG Paradise" já baixou o modelo (`heroi_tripo_knight.glb`, no computador do dono, sem animações; não versionar) e faz o jogo 3D na branch `jogo-3d` (ver `docs/jogo3d/CHATS.md`). Em 2026-12-31 o dono decidiu que a Empresa passa a ajudar o 3D (ver a seção acima); ela não baixa nem versiona o modelo.
 - Arte nova pintada (chão de Eldoria, efeitos em folha de sprite, fonte própria): pode ser gerada pelo ChatGPT do dono, se ele estiver no computador, ou desenhada em código.
