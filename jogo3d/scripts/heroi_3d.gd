@@ -31,6 +31,8 @@ var _anim_atual := ""
 var _golpe_ate := 0.0
 var _relogio := 0.0
 var _ultimo_ponto := -1
+var _inclinacao := 0.0      ## corpo entra na curva (comando 5 do reel: "additive lean")
+var _mira_antes := 0.0
 
 
 func _ready() -> void:
@@ -75,6 +77,7 @@ func _carregar_modelo_pago() -> Node3D:
 		cena.position = Vector3(-caixa.get_center().x * s, -caixa.position.y * s, -caixa.get_center().z * s)
 	usando_modelo_pago = true
 	_consertar_materiais(cena)
+	_dar_espada(cena)
 	_ligar_animacoes(cena)
 	print("[heroi_3d] modelo do Tripo carregado (altura original %.2f)" % caixa.size.y)
 	return raiz
@@ -103,6 +106,81 @@ func _consertar_materiais(cena: Node) -> void:
 				novo.set_shader_parameter("textura_cor", cor)
 				novo.set_shader_parameter("textura_metal_rugosidade", m.roughness_texture if m.roughness_texture else m.metallic_texture)
 				mi.set_surface_override_material(i, novo)
+
+
+## Espada low-poly feita no codigo, presa no osso da mao direita (BoneAttachment3D).
+## A posicao na mao e calculada pelos ossos dos dedos do proprio modelo, entao serve para
+## qualquer heroi com esqueleto Mixamo.
+func _dar_espada(cena: Node) -> void:
+	var sk := RetargetMixamo.achar(cena, "Skeleton3D") as Skeleton3D
+	if sk == null:
+		return
+	var mao := sk.find_bone("mixamorig_RightHand")
+	var meio := sk.find_bone("mixamorig_RightHandMiddle1")
+	var indic := sk.find_bone("mixamorig_RightHandIndex1")
+	var mindinho := sk.find_bone("mixamorig_RightHandPinky1")
+	if mao < 0 or meio < 0 or indic < 0 or mindinho < 0:
+		return
+	var g_mao := sk.get_bone_global_rest(mao)
+	var inv := g_mao.affine_inverse()
+	var p_meio := inv * sk.get_bone_global_rest(meio).origin
+	var p_ind := inv * sk.get_bone_global_rest(indic).origin
+	var p_min := inv * sk.get_bone_global_rest(mindinho).origin
+	var dedos := p_meio.normalized()                       # da mao para os dedos
+	var lamina := (p_ind - p_min).normalized()              # do mindinho para o indicador: a lamina sai por ai
+	lamina = (lamina - dedos * lamina.dot(dedos)).normalized()
+	var palma := dedos.cross(lamina).normalized()
+	var esc := p_meio.length() / 0.06                      # tamanho da mao (o modelo nao esta em metros)
+	var presa := BoneAttachment3D.new()
+	presa.name = "MaoDireita"
+	presa.bone_name = "mixamorig_RightHand"
+	sk.add_child(presa)
+	var espada := Node3D.new()
+	espada.name = "Espada"
+	# eixo Y da espada = lamina; Z = palma; a empunhadura fica no meio da palma
+	espada.transform = Transform3D(Basis(palma.cross(lamina), lamina, palma), p_meio * 0.55 + palma * 0.012 * esc)
+	espada.scale = Vector3.ONE * esc
+	presa.add_child(espada)
+	var aco := StandardMaterial3D.new()
+	aco.albedo_color = Color("#c8ccd4")
+	aco.metallic = 0.9
+	aco.roughness = 0.3
+	var ouro := StandardMaterial3D.new()
+	ouro.albedo_color = Color("#c89838")
+	ouro.metallic = 0.8
+	ouro.roughness = 0.4
+	var couro := StandardMaterial3D.new()
+	couro.albedo_color = Color("#4a3020")
+	couro.roughness = 0.9
+	var pecas := [
+		# [malha, tamanho, posicao, material]
+		["caixa", Vector3(0.042, 0.5, 0.008), Vector3(0, 0.34, 0), aco],    # lamina
+		["prisma", Vector3(0.042, 0.07, 0.008), Vector3(0, 0.625, 0), aco], # ponta
+		["caixa", Vector3(0.17, 0.022, 0.03), Vector3(0, 0.08, 0), ouro],   # guarda
+		["caixa", Vector3(0.028, 0.13, 0.028), Vector3(0, 0.005, 0), couro],# cabo
+		["esfera", Vector3(0.022, 0.022, 0.022), Vector3(0, -0.07, 0), ouro],# pomo
+	]
+	for p in pecas:
+		var mi := MeshInstance3D.new()
+		match p[0]:
+			"caixa":
+				var bm := BoxMesh.new()
+				bm.size = p[1]
+				mi.mesh = bm
+			"prisma":
+				var pm := PrismMesh.new()
+				pm.size = p[1]
+				mi.mesh = pm
+			"esfera":
+				var sm := SphereMesh.new()
+				sm.radius = p[1].x
+				sm.height = p[1].x * 2.0
+				sm.radial_segments = 8
+				sm.rings = 4
+				mi.mesh = sm
+		mi.position = p[2]
+		mi.material_override = p[3]
+		espada.add_child(mi)
 
 
 func _ligar_animacoes(cena: Node3D) -> void:
@@ -305,7 +383,14 @@ func _physics_process(delta: float) -> void:
 	var rapidez := Vector2(velocity.x, velocity.z).length()
 	if rapidez > 0.2:
 		_mira = lerp_angle(_mira, atan2(velocity.x, velocity.z), 1.0 - exp(-12.0 * delta))
+	# inclina o corpo para dentro da curva (ate ~13 graus), proporcional a velocidade de giro
+	var giro := wrapf(_mira - _mira_antes, -PI, PI) / maxf(delta, 0.0001)
+	_mira_antes = _mira
+	var alvo_incl := clampf(-giro * 0.045 * clampf(rapidez / velocidade, 0.0, 1.0), -0.23, 0.23)
+	_inclinacao = lerpf(_inclinacao, alvo_incl, 1.0 - exp(-8.0 * delta))
 	modelo.rotation.y = _mira
+	if _anim:
+		modelo.rotation.z = _inclinacao
 	if _anim:
 		if _relogio < _golpe_ate:
 			pass
